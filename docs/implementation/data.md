@@ -19,7 +19,7 @@ erDiagram
     session ||--o{ delivery : targets
 ```
 
-SQLite에서 I는 INTEGER, T는 TEXT, B는 BLOB이다. `?`만 NULL 허용. 시간은 UTC 초, 날짜는 스터디 시간대의 YYYY-MM-DD, bool은 I 0/1이다. `id`는 별도 표시가 없으면 I 기본키, `→`는 외래키이며 기본 삭제 정책은 RESTRICT다. 모든 수정 가능 행에 version I 기본 1을 두고 변경 때 증가시킨다. 스터디는 id=1 고정으로 운영자와 함께 초기화한다. 나머지 구성원도 이 스터디 한 곳에만 속한다.
+PostgreSQL에서 I는 BIGINT, T는 TEXT, B는 BYTEA, bool은 BOOLEAN이다. `?`만 NULL 허용. 시간은 UTC 초, 날짜는 스터디 시간대의 YYYY-MM-DD로 저장한다. `id`는 별도 표시가 없으면 I 기본키, `→`는 외래키이며 기본 삭제 정책은 RESTRICT다. 모든 수정 가능 행에 version I 기본 1을 두고 변경 때 증가시킨다. 스터디는 id=1 고정으로 운영자와 함께 초기화한다. 나머지 구성원도 이 스터디 한 곳에만 속한다.
 
 | 테이블 | 필드 | 키·검증 및 용도 |
 | --- | --- | --- |
@@ -27,8 +27,8 @@ SQLite에서 I는 INTEGER, T는 TEXT, B는 BLOB이다. `?`만 NULL 허용. 시�
 | study | id, admin_id I→member, invite_hash B?, name T, zone T, weekday I, start_min I, end_min I, lead_min I, minimum I, enabled bool, n I, m I, rule_epoch I | 최초 설정을 초기화 명령에 입력. IANA 시간대 고정, ISO 요일 1~7, 하루 중 분 0≤시작<종료≤1440, 마감 선행 분≥0, 최소 인원≥1, 1≤M≤N 제안 |
 | session | token_hash B PK, member_id I→member, expires_at I, platform T, push_token B? | web, android, ios. 앱 토큰은 암호화. 구성원 인덱스 |
 | rest | id, member_id I→member, first_day T, last_day T | 시작≤종료, 양 끝 포함 |
-| meeting | id, study_id I→study, starts I, ends I, deadline I, weekday I, start_min I, end_min I, lead_min I, minimum I, deadline_count I?, decision T, revision I, closed_at I?, enabled bool?, n I?, m I?, rule_epoch I? | deadline≤starts<ends. decision은 pending, sufficient, required, proceed. 종료 시 규칙 복사. closed_at IS NULL 조건으로 study_id UNIQUE, starts 인덱스 |
-| participation | meeting_id I→meeting, member_id I→member, response T?, signed_up bool, title T?, attended bool, presented bool | 앞 두 열 복합 PK, 역순 인덱스. 응답 yes/no, NULL 또는 행 없음은 미응답. bool 기본 0, 제목은 선택 |
+| meeting | id, study_id I→study, starts I, ends I, deadline I, weekday I, start_min I, end_min I, lead_min I, minimum I, deadline_count I?, decision T, revision I, closed_at I?, enabled bool?, n I?, m I?, rule_epoch I? | deadline≤starts<ends. decision은 pending, sufficient, required, proceed. 종료 시 규칙 복사. `WHERE closed_at IS NULL`인 study_id 부분 유일 인덱스, starts 인덱스 |
+| participation | meeting_id I→meeting, member_id I→member, response T?, signed_up bool, title T?, attended bool, presented bool | 앞 두 열 복합 PK, 역순 인덱스. 응답 yes/no, NULL 또는 행 없음은 미응답. bool 기본 false, 제목은 선택 |
 | material | id T PK, meeting_id I, member_id I, url T?, filename T?, content B?, created_at I | 두 ID→participation 복합 FK. URL 하나 또는 파일명과 본문 한 쌍. 목록 조회에서 본문 제외 |
 | post | id T PK, author_id I→member, parent_id T?→post, body T, created_at I, deleted_at I? | 부모 없으면 공지. 삭제 시 본문 비우고 자식 관계 보존 |
 | preference | member_id I→member, kind T, enabled bool | 앞 두 열 PK. 종류는 [알림 표](operations.md) 참조 |
@@ -60,7 +60,9 @@ stateDiagram-v2
 
 ### 원자성과 시점
 
-모든 쓰기는 BEGIN IMMEDIATE 뒤에 권한과 버전을 재확인한다. 동일 회차를 바꾸는 명령은 회차 version도 올린다. 마감 작업은 주기 실행과 현황 요청, 응답·재적 변경·일정 변경·종료 **직전**에 서버 시각≥deadline이고 pending이면 한 번만 수행한다. 당시 재적자 중 yes 수를 deadline_count에 고정한다. 미달이면 required로 남겨 종료를 막고 뒤늦은 응답은 현재 수만 바꾼다. 마감 처리는 후속 명령 거절 시에도 유지한다. 예를 들어 최소 3명, 마감 때 2명, 이후 3명이면 2와 3을 함께 표시한다.
+쓰기 명령은 풀에서 빌린 한 연결로 트랜잭션을 시작하고 권한과 버전을 재확인한다. 재적·설정·회차에 영향을 주는 명령과 마감 작업은 먼저 `SELECT id FROM study WHERE id = 1 FOR UPDATE`로 같은 행을 잠근 뒤 열린 회차를 조회한다. 다음 회차 번호는 잠금 안에서 현재 번호에 1을 더해 정한다. 잠금 대기 중 마감이 지날 수 있으므로 시각은 잠금 획득 후 확인한다.
+
+동일 회차를 바꾸는 명령은 회차 version도 올린다. 마감 작업은 주기 실행과 현황 요청, 응답·재적 변경·일정 변경·종료 **직전**에 서버 시각≥deadline이고 pending이면 한 번만 수행한다. 당시 재적자 중 yes 수를 deadline_count에 고정한다. 미달이면 required로 남겨 종료를 막고 뒤늦은 응답은 현재 수만 바꾼다. 마감 처리는 후속 명령 거절 시에도 유지한다. 예를 들어 최소 3명, 마감 때 2명, 이후 3명이면 2와 3을 함께 표시한다.
 
 변경과 이월은 같은 id의 시각과 마감을 다시 정하고 revision을 늘려 옛 예약을 무효화한다. deadline_count를 비우고 pending부터 새 마감을 평가한다. 이월 시 모든 response만 NULL로 바꾼다. 종료는 closed_at과 규칙을 확정하고 평가·알림 저장과 다음 회차 삽입까지 한 번에 커밋한다. 중복 종료 요청은 열린 상태 조건으로 차단한다. 정정은 새 회차를 만들지 않는다.
 
