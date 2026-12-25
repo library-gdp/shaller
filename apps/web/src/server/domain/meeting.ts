@@ -39,6 +39,7 @@ export function canAttach(meeting: Meeting, own: { signed_up: boolean; presented
 }
 
 export function localDate(seconds: number, zone: string) {
+  if (/^[+−-]/.test(zone)) throw new RangeError("expected an IANA time zone")
   return Temporal.Instant.fromEpochMilliseconds(seconds * 1000).toZonedDateTimeISO(zone).toPlainDate()
 }
 

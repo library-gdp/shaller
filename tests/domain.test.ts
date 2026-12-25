@@ -23,6 +23,9 @@ test("R06 local first start, deadline, 24:00 and strict next recurrence", () => 
   assert.throws(() => newMeeting({ ...study, minimum: 0 }, now))
   assert.throws(() => newMeeting({ ...study, lead_min: -1 }, now))
   assert.throws(() => newMeeting({ ...study, zone: "Bad/Zone" }, now))
+  for (const zone of ["+09:00", "-05:00", "+09", "−05:00"]) {
+    assert.throws(() => newMeeting({ ...study, zone }, now), RangeError)
+  }
 })
 
 test("R06 DST changes preserve wall clock while lead is elapsed minutes", () => {
