@@ -83,6 +83,7 @@ function Access({ entry, enter, platform }: { entry?: Entry; enter: (url?: strin
 export default function App({ platform }: { platform?: Platform }) {
   const [entry, setEntry] = useState<Entry>();
   const epoch = useRef(0);
+  const awaitingBackup = useRef(false);
   const [push, setPush] = useState<string>();
   const [device, setDevice] = useState<string>();
   const enter = useCallback(async (url?: string) => {
@@ -107,16 +108,19 @@ export default function App({ platform }: { platform?: Platform }) {
   }, [platform]);
   useEffect(() => {
     const win = window as Window & { shallerLink?: string };
+    function externalLink(url?: string) {
+      if (!awaitingBackup.current) void enter(url);
+    }
     function receive() {
       const url = win.shallerLink ?? (location.hash ? location.href : undefined);
       if (location.hash) history.replaceState(history.state, '', location.pathname);
       delete win.shallerLink;
-      void enter(url);
+      externalLink(url);
     }
     // Preserve the one-time fragment when development StrictMode repeats the effect.
     if (!epoch.current) receive();
     if (!platform) window.addEventListener('hashchange', receive);
-    const off = [platform?.onLink(enter), platform?.onDevice(setDevice), platform?.onPush(setPush)];
+    const off = [platform?.onLink(externalLink), platform?.onDevice(setDevice), platform?.onPush(setPush)];
     return () => {
       window.removeEventListener('hashchange', receive);
       off.forEach(stop => stop?.());
@@ -128,19 +132,25 @@ export default function App({ platform }: { platform?: Platform }) {
     return client(platform, member, () => id === epoch.current, () => void enter());
   }, [platform, member, enter, entry?.api]);
   if (!entry?.account || entry.link || entry.error) {
-    return <Access key={epoch.current} entry={entry} enter={enter} platform={platform}/>;
+    return <Access key={epoch.current} entry={entry} enter={url => {
+      awaitingBackup.current = false;
+      void enter(url);
+    }} platform={platform}/>;
   }
   async function onSelfReissue(version: number) {
     // 기존 세션의 401 응답이 재발급 결과를 지우지 않도록 요청 전에 작업 화면을 분리한다.
     const request = ++epoch.current;
     const active = () => request === epoch.current;
+    awaitingBackup.current = true;
     const isolated = client(platform, member, active);
     setEntry({ api: isolated, reissuing: true });
     try {
       const result = await isolated.send<{ personal_link: string }>('POST', 'members/' + member + '/reissue', {}, version);
       if (active()) setEntry({ api: isolated, reissued: result.personal_link });
     } catch (error) {
-      if (active()) setEntry({ api: isolated, error: message(error) });
+      if (!active()) return;
+      awaitingBackup.current = false;
+      setEntry({ api: isolated, error: message(error) });
     }
   }
   return <Workspace onSelfReissue={onSelfReissue} key={epoch.current} initial={entry.account} api={api} enter={enter}
