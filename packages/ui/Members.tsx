@@ -82,8 +82,7 @@ export default function Members(props: ScreenProps) {
             <small key={index}>휴식 · {rest.first_day} ~ {rest.last_day}</small>)}
           {admin && target && person.status === 'active' && <div className="stack ac-entry">
             {link ? <>
-              <p>{target.id === me.id ? '새 링크를 보관한 뒤 이 링크로 다시 접속해 주세요.' :
-                person.nickname + '님의 계정으로 접속할 수 있는 링크예요. 본인에게만 전달해 주세요.'}</p>
+              <p>{person.nickname}님의 계정으로 접속할 수 있는 링크예요. 본인에게만 전달해 주세요.</p>
               <PersonalLink api={api} link={link}/>
               <button disabled={busy} onClick={() => { setLink(''); void reload() }}>닫기</button>
             </> : confirm ? <>
@@ -97,8 +96,9 @@ export default function Members(props: ScreenProps) {
                   setConfirm(undefined)
                   const result = await api.send<{personal_link: string}>('POST',
                     'members/' + target.id + '/' + confirm, {}, target.version)
-                  if (confirm === 'reissue') setLink(result.personal_link)
-                  else return load()
+                  if (confirm === 'expel') return load()
+                  if (target.id === me.id) props.onSelfReissue(result.personal_link)
+                  else setLink(result.personal_link)
                 })}>{confirm === 'expel' ? '추방 확정' : '재발급 확정'}</button>
               </div>
             </> : <div className="row">
@@ -116,7 +116,7 @@ export default function Members(props: ScreenProps) {
 }
 
 // 본인 링크 재발급 직후에는 기존 세션이 만료되어 복사 실패 시 서버를 재조회하면 링크를 잃는다.
-function PersonalLink({ api, link }: { api: ScreenProps['api']; link: string }) {
+export function PersonalLink({ api, link }: { api: ScreenProps['api']; link: string }) {
   const [status, setStatus] = useState<'idle' | 'copying' | 'copied' | 'failed'>('idle')
   async function copy() {
     setStatus('copying')

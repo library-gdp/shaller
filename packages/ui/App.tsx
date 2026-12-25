@@ -7,6 +7,7 @@ import type { Platform } from './platform.ts';
 import { accessLink, client, failure } from './api.ts';
 import { LinkCopy, message, useAction } from './Common.tsx';
 import Activity from './Activity.tsx';
+import { PersonalLink } from './Members.tsx';
 import Board from './Board.tsx';
 import Settings from './Settings.tsx';
 import { Inbox, Profile } from './Profile.tsx';
@@ -16,7 +17,7 @@ const tabs = [
   ['board', '게시판', Megaphone], ['more', '더보기', CircleEllipsis],
 ] as const;
 type Page = ScreenProps['page'] | 'board' | 'more' | 'settings' | 'inbox';
-type Entry = { api: Api; account?: Account; link?: ReturnType<typeof accessLink>; error?: string };
+type Entry = { api: Api; reissued?: string; account?: Account; link?: ReturnType<typeof accessLink>; error?: string };
 
 function Brand() {
   return <div className="brand"><span aria-hidden="true"><i/><i/><i/></span>Shaller</div>;
@@ -31,7 +32,12 @@ function Access({ entry, enter, platform }: { entry?: Entry; enter: (url?: strin
   const current = entry?.account;
   return <main className="access"><section className="panel stack">
     <Brand/>
-    {!entry ? <p role="status">접속 확인 중…</p> : personal ? <>
+    {!entry ? <p role="status">접속 확인 중…</p> : entry.reissued ? <>
+      <h1>새 개인 링크를 보관하세요</h1>
+      <p>모든 기기에서 로그아웃됐어요. 이 링크는 본인만 보관하고 다시 접속할 때 사용하세요.</p>
+      <PersonalLink api={entry.api} link={entry.reissued}/>
+      <button className="primary" onClick={() => enter(entry.reissued)}>보관했어요 · 다시 접속</button>
+    </> : personal ? <>
       <h1>개인 링크를 보관하세요</h1>
       <LinkCopy api={entry.api} link={personal} personal/>
       {action.status}
@@ -124,11 +130,17 @@ export default function App({ platform }: { platform?: Platform }) {
   if (!entry?.account || entry.link || entry.error) {
     return <Access key={epoch.current} entry={entry} enter={enter} platform={platform}/>;
   }
-  return <Workspace key={epoch.current} initial={entry.account} api={api} enter={enter}
+  function onSelfReissue(reissued: string) {
+    // 만료된 세션의 응답을 무시하고 연결 복구 시에도 보관 화면을 유지한다.
+    epoch.current++;
+    setEntry({ api: client(platform), reissued });
+  }
+  return <Workspace onSelfReissue={onSelfReissue} key={epoch.current} initial={entry.account} api={api} enter={enter}
     platform={platform} device={device} push={push} clearPush={() => setPush(undefined)}/>;
 }
 
-function Workspace({ initial, api, enter, platform, push, device, clearPush }: {
+function Workspace({ initial, api, enter, platform, push, device, clearPush, onSelfReissue }: {
+  onSelfReissue: ScreenProps['onSelfReissue'];
   initial: Account; api: Api; enter: (url?: string) => void; platform?: Platform;
   push?: string; device?: string; clearPush: () => void;
 }) {
@@ -189,7 +201,7 @@ function Workspace({ initial, api, enter, platform, push, device, clearPush }: {
           page === 'inbox' ? <Inbox api={api} zone={study.zone} go={go} push={push} clearPush={clearPush}/> :
           page === 'more' ? <Profile {...account} api={api} platform={platform} refresh={refresh}
             manage={() => go('settings')} logout={() => enter()}/> :
-          <Activity {...account} api={api} page={page} id={id} go={go} refresh={refresh}/>}
+          <Activity onSelfReissue={onSelfReissue} {...account} api={api} page={page} id={id} go={go} refresh={refresh}/>}
       </main>
     </div>
   </div>;
