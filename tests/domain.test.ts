@@ -35,6 +35,15 @@ test("R06 DST changes preserve wall clock while lead is elapsed minutes", () => 
   assert.equal(sunday.deadline, utc("2026-03-28T23:00"))
 })
 
+test("R13 closure skips a collapsed DST slot after this week’s slot elapsed", () => {
+  const berlin = { ...study, zone: "Europe/Berlin", weekday: 7, start_min: 150, end_min: 210 }
+  const current = newMeeting(berlin, utc("2026-03-21T12:00"))
+  const { next } = closeMeeting(current, berlin, utc("2026-03-22T12:00"), 3)
+  assert.equal(next.starts, utc("2026-04-05T00:30"))
+  assert.equal(next.ends, utc("2026-04-05T01:30"))
+  assert.equal(next.round_no, 2)
+})
+
 test("R07–08 freeze deadline count before later response, require explicit decision", () => {
   assert.equal(assessDeadline(first, first.deadline - 1, 0), first)
   const required = assessDeadline(first, first.deadline, 2)

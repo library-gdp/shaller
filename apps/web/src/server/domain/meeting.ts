@@ -48,7 +48,8 @@ function regular(schedule: Schedule, zone: string, after: number, followingDay: 
   const distance = (schedule.weekday - day.dayOfWeek + 7) % 7
   const midnight = day.add({ days: distance || (followingDay ? 7 : 0) }).toPlainDateTime()
   // Add in local clock time (including 24:00), then resolve DST with Temporal's compatible policy.
-  for (const days of [0, 7]) {
+  // The first slot may have elapsed and the following week may lose its duration in a DST gap.
+  for (const days of [0, 7, 14]) {
     const at = (minutes: number) =>
       midnight.add({ days, minutes }).toZonedDateTime(zone).epochMilliseconds / 1000
     const starts = at(schedule.start_min)
