@@ -116,12 +116,21 @@ export function Profile({ me, admin, api, platform, manage, refresh, logout }: A
   const name = useAction();
   const rest = useAction();
   const exit = useAction();
+  const [conflict, setConflict] = useState<number>();
   function leave(remove: boolean) {
-    if (!confirm(remove ? '탈퇴하면 모든 기기에서 접속할 수 없어요. 활동 기록은 남습니다. 탈퇴할까요?' :
+    if (!confirm(remove ? `탈퇴하면 모든 기기에서 접속할 수 없어요. 활동 기록은 남습니다. ${me.nickname}님, 탈퇴할까요?` :
       '개인 링크를 보관했나요? 이 기기에서 로그아웃합니다.')) return;
     void exit.run(async () => {
-      if (remove) await api.send('POST', 'me/leave', {}, me.version);
-      else await api.send('DELETE', 'sessions/current', {});
+      if (remove) {
+        try { await api.send('POST', 'me/leave', {}, me.version); }
+        catch (error) {
+          if ((error as { status?: number }).status === 409) {
+            setConflict(me.version);
+            refresh();
+          }
+          throw error;
+        }
+      } else await api.send('DELETE', 'sessions/current', {});
       await platform?.writeToken(null);
       logout();
     });
@@ -163,7 +172,7 @@ export function Profile({ me, admin, api, platform, manage, refresh, logout }: A
           <h2>접속 관리</h2>
           <button disabled={exit.busy} onClick={() => leave(false)}>로그아웃</button>
           {admin ? <small>운영자는 탈퇴할 수 없어요.</small> :
-            <button className="danger" disabled={exit.busy} onClick={() => leave(true)}>스터디 탈퇴</button>}
+            <button className="danger" disabled={exit.busy || conflict === me.version} onClick={() => leave(true)}>스터디 탈퇴</button>}
           {exit.status}
         </section>
       </div>

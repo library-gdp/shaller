@@ -56,15 +56,31 @@ export function useList<T extends { id: string | number }>(load: (cursor: number
   const [busy, setBusy] = useState(true);
   const [error, setError] = useState('');
   const sequence = useRef(0);
+  const lastCursor = useRef(0);
   async function fetchPage(cursor = 0) {
     const request = ++sequence.current;
     setBusy(true);
     setError('');
     try {
-      const page = await load(cursor);
-      if (request !== sequence.current) return;
-      setItems(previous => cursor ? [...new Map([...previous, ...page.items].map(i => [i.id, i])).values()] : page.items);
-      setNext(page.next);
+      // Publish one complete snapshot so later pages' keyed editors stay mounted.
+      const batch: T[] = [];
+      let offset = cursor;
+      while (true) {
+        const page = await load(offset);
+        if (request !== sequence.current) return;
+        batch.push(...page.items);
+        if (page.next !== null && page.next <= lastCursor.current) {
+          offset = page.next;
+          continue;
+        }
+        lastCursor.current = offset;
+        setNext(page.next);
+        break;
+      }
+      setItems(previous => {
+        const rows = cursor ? [...previous, ...batch] : batch;
+        return [...new Map(rows.map(item => [item.id, item])).values()];
+      });
     } catch (e) {
       if (request === sequence.current) setError(message(e));
     } finally {
@@ -72,6 +88,7 @@ export function useList<T extends { id: string | number }>(load: (cursor: number
     }
   }
   useEffect(() => {
+    lastCursor.current = 0;
     const refresh = () => void fetchPage();
     refresh();
     window.addEventListener('online', refresh);
