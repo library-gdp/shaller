@@ -104,7 +104,10 @@ async function dispatch(request: Request, source: typeof pool, log: (event: Audi
       };
       const event = auditEntry(ctx);
       if (event) log(event);
-      if (method !== 'GET' && request.headers.get('if-member') !== String(me.id)) fail(409, 'member_changed');
+      const expectedMember = request.headers.get('if-member');
+      if ((method !== 'GET' || expectedMember !== null) && expectedMember !== String(me.id)) {
+        fail(409, 'member_changed');
+      }
       const result = await accounts(ctx) ?? await meetings(ctx) ?? await social(ctx) ?? fail(404);
       const response = respond(result);
       if (event && path === 'studies' && !(result instanceof Response)) {

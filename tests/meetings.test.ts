@@ -5,6 +5,7 @@ import { test } from 'node:test';
 import pg from 'pg';
 import { types, transaction } from '../apps/web/src/server/db/index.ts';
 import { migrate } from '../apps/web/src/server/db/migrate.ts';
+import { runJobs } from '../apps/web/src/server/jobs/index.ts';
 import { createStudy } from '../apps/web/src/server/usecases/accounts.ts';
 import { digest, secret } from '../apps/web/src/server/usecases/credentials.ts';
 import { handle } from '../apps/web/src/server/usecases/http.ts';
@@ -68,7 +69,11 @@ test('deadline, scheduling, materials, closure, correction and study boundaries'
   await post('decision', { kind: 'carry' }, 1, 3, 403);
   assert.equal((await put('response', { response: 'yes' }, 1)).current_count, 1);
   await source.query('UPDATE meeting SET deadline=$1 WHERE id=$2', [now, first.meeting.id]);
-  await put('response', { response: 'yes' }, 3, 1, 409);
+  await Promise.all([
+    runJobs(source),
+    put('response', { response: 'yes' }, 3, 1, 409),
+    runJobs(source),
+  ]);
   const snapshot = await source.query('SELECT decision,deadline_count FROM meeting WHERE id=$1', [first.meeting.id]);
   assert.deepEqual(snapshot.rows[0], { decision: 'required', deadline_count: 1 });
   const late = await put('response', { response: 'yes' }, 4, 1);
@@ -114,6 +119,10 @@ test('deadline, scheduling, materials, closure, correction and study boundaries'
   assert.equal(carry.materials.length, 2);
   assert.equal(carry.materials[0].content, undefined);
   assert.equal((await get('materials/' + link.id)).url, link.url);
+  const stale = handle(new Request(process.env.APP_ORIGIN + '/api/v1/materials/' + id, {
+    headers: { authorization: 'Bearer ' + tokens[0], 'if-member': '2' },
+  }), source);
+  assert.deepEqual(await json(stale, 409), { error: 'member_changed' });
   const download = await call('GET', 'materials/' + id, 1);
   assert.match(download.headers.get('content-disposition')!, /^attachment/);
   assert.equal(download.headers.get('x-content-type-options'), 'nosniff');
