@@ -1,20 +1,10 @@
-import { Ajv, type ValidateFunction } from 'ajv';
+import { Ajv } from 'ajv';
 import type { PoolClient } from 'pg';
 import { errors } from '../../../../../packages/contracts/common.ts';
+import type { Member, Study } from '../../../../../packages/contracts/responses.ts';
 
 export { uuid } from '../../../../../packages/contracts/common.ts';
-
-export type Study = {
-  id: number; admin_id: number; version: number; name: string; zone: string;
-  weekday: number; start_min: number; end_min: number; lead_min: number;
-  minimum: number; enabled: boolean; n: number; m: number; rule_epoch: number;
-};
-
-export type Member = {
-  id: number; study_id: number; nickname: string; version: number;
-  joined_at: number; left_at: number | null; first_round: number;
-  excluded_from: number | null; status: 'active' | 'expelled' | 'left';
-};
+export type { Member, Study } from '../../../../../packages/contracts/responses.ts';
 
 export type Context = {
   db: PoolClient; study: Study; me: Member; admin: boolean;
@@ -42,14 +32,12 @@ export function match(ctx: Context, version: number): void {
 }
 
 const ajv = new Ajv({ ownProperties: true });
-const validators = new Map<string, ValidateFunction>();
 
 export function validate(schema: object, value: unknown): void {
-  const key = JSON.stringify(schema);
-  let check = validators.get(key);
-  if (!check) {
-    check = ajv.compile(schema);
-    validators.set(key, check);
-  }
-  if (!check(value)) fail(422);
+  if (!ajv.validate(schema, value)) fail(422);
+}
+
+export function responseJson(schema: object, data: unknown, init?: ResponseInit) {
+  if (!ajv.validate(schema, data)) fail(500);
+  return Response.json(data, init);
 }
