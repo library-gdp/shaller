@@ -2,6 +2,27 @@
 
 [구현 설계](README.md)의 Next.js 서버와 Capacitor Android 앱을 한 커밋에서 빌드한다. [Jenkinsfile](../../Jenkinsfile)은 신뢰하는 브랜치에서 수동 실행하는 릴리스 전용 작업이다. 현재 저장소에는 앱과 서버 Dockerfile이 없어 준비 단계에서 중단된다.
 
+## 파이프라인 흐름
+
+```mermaid
+flowchart TD
+    Start["Jenkins에서 릴리스 작업 실행"] --> Prepare
+    subgraph Android["Android · ANDROID_IMAGE"]
+        Prepare["Prepare · 체크아웃과 버전 검증"] --> APK["Build APK · 서명과 검증"]
+    end
+    subgraph Server["Server and release · RELEASE_IMAGE"]
+        Build["Build server image · 이미지 빌드"] --> Archive["Publish · Jenkins에 APK 보관"]
+        Archive --> Tag["GitHub에 Git 태그 생성"]
+        Tag --> Push["레지스트리에 서버 이미지 push"]
+        Push --> Release["GitHub Release 생성과 APK 첨부"]
+    end
+    Prepare -.->|source.tar 전달| Build
+    APK -->|성공 후 진행| Build
+    APK -.->|서명된 APK 전달| Archive
+```
+
+실선은 실행 순서, 점선은 Jenkins의 `stash`와 `unstash`로 전달하는 파일을 나타낸다. 앞 단계가 실패하면 다음 단계로 진행하지 않는다. 파이프라인은 릴리스 게시까지 담당한다. 운영 서버 배포와 앱 설치는 별도 작업이다.
+
 ## 실행 환경
 
 | 위치 | 준비할 도구와 역할 |
@@ -29,17 +50,56 @@
 | `android-keystore` | Secret file 형식의 릴리스 키 저장소 |
 | `android-store-password`, `android-key-alias`, `android-key-password` | 각각 Secret text |
 
-## 빌드와 버전
+## 실행 전 확인
 
-1. [VERSION](../../VERSION)에 `MAJOR.MINOR.PATCH`를 기록한다. 최초 값은 제안값 `0.1.0`이다. 릴리스마다 버전을 올리고 같은 Jenkins 작업의 증가하는 `BUILD_NUMBER`를 유지한다.
-2. Android 빌드 컨테이너에서 npm ci, 앱 build, Capacitor sync를 수행한다. 루트 npm workspaces와 package-lock.json, apps/mobile의 build 스크립트와 Capacitor CLI가 필요하다.
-3. [Android](../../ci/android.sh)의 Gradle 앱 설정은 프로젝트 속성 `versionName`, `versionCode`를 읽고 환경 변수 `KEYSTORE`, `STORE_PASSWORD`, `KEY_ALIAS`, `KEY_PASSWORD`로 release 서명을 구성해야 한다. APK 서명을 확인한 뒤 보관한다.
-4. 서버 컨테이너는 전달받은 소스 아카이브를 별도 디렉터리에 풀고 apps/web/Dockerfile로 이미지를 빌드한다. Dockerfile은 APP_VERSION 빌드 인자를 받아야 한다. 서버 빌드 컨텍스트에 Android 빌드 결과와 서명 파일을 포함하지 않는다.
+1. Jenkins에서 Pipeline 작업을 만들고 `Pipeline script from SCM`으로 이 저장소의 신뢰하는 브랜치와 루트 `Jenkinsfile`을 지정한다. 비공개 저장소라면 체크아웃용 자격 증명도 연결한다.
+2. 위 표의 환경 변수와 자격 증명을 등록하고 `docker-host`에서 두 이미지를 가져올 수 있는지 확인한다.
+3. [VERSION](../../VERSION)에 새 버전을 `MAJOR.MINOR.PATCH` 형식으로 기록해 대상 브랜치에 반영한다. 숫자 앞의 불필요한 0과 접두사 `v`는 허용하지 않는다. 같은 버전의 Git 태그와 레지스트리 이미지가 없는지 확인한다. 레지스트리에서도 태그 덮어쓰기를 차단한다.
+4. Jenkins의 매개변수 빌드에서 `CONTAINER_REPOSITORY`에 저장소 경로만 입력하고 실행한다. 같은 작업의 동시 실행은 `disableConcurrentBuilds()`로 제한한다. Android 업데이트를 위해 이 작업의 `BUILD_NUMBER`가 계속 증가하도록 유지한다.
 
-예를 들어 버전 `1.2.3`, 빌드 번호 `42`이면 Android 앱의 표시 버전은 `1.2.3`, versionCode는 `42`다. 서버 이미지 태그와 Git 태그는 `v1.2.3`이다.
+예를 들어 레지스트리가 `registry.example.org:5000`, 저장소가 `shaller/server`, 버전이 `1.2.3`, 빌드 번호가 `42`이면 아래 결과를 기대한다.
 
-## 게시와 복구
+| 항목 | 기대 결과 |
+| --- | --- |
+| Android 버전 | `versionName=1.2.3`, `versionCode=42` |
+| Jenkins 보관 파일 | `dist/shaller-v1.2.3.apk` |
+| 서버 이미지 | `registry.example.org:5000/shaller/server:v1.2.3` |
+| GitHub | Git 태그와 릴리스 이름은 `v1.2.3`, 첨부 파일은 `shaller-v1.2.3.apk` |
 
-두 빌드가 성공하면 Jenkins에 설치 파일을 보관하고 해당 커밋에 Git 태그를 생성한다. 기존 태그가 있으면 중단한다. 이미지 push 후 [GitHub Release](https://cli.github.com/manual/gh_release_create)에 `shaller-v1.2.3.apk`를 첨부한다. 레지스트리에서도 태그 덮어쓰기를 차단한다.
+## 단계별 동작
 
-태그 생성 이후 실패하면 태그와 이미지, GitHub 초안이 일부 남을 수 있다. 태그의 SHA와 이미지 revision, Jenkins 보관 파일을 대조한다. 이미지가 정상이라면 해당 빌드의 보관 파일로 같은 태그의 릴리스를 마무리한다. 재빌드가 필요하면 버전을 올린다.
+### 1. Prepare
+
+자동 체크아웃을 생략하고 Android 컨테이너에서 작업 디렉터리를 비운 뒤 `checkout scm`을 한 번 실행한다. `git rev-parse HEAD`로 커밋 SHA를 `REVISION`에 저장한다. 버전과 저장소 경로, 레지스트리와 서버 빌드 이미지 설정, Docker 그룹 ID를 검사하고 `RELEASE_TAG`와 `SERVER_IMAGE`를 결정한다.
+
+`apps/web/Dockerfile`, `package-lock.json`, `apps/mobile/android/gradlew` 중 하나라도 없으면 중단한다. 검사를 통과하면 `git archive`로 해당 커밋을 `source.tar`에 담아 `source`라는 이름으로 보관한다. 이 시점에는 Android 서명 자격 증명을 주입하지 않는다.
+
+### 2. Build APK
+
+[Android 빌드 스크립트](../../ci/android.sh)가 루트에서 `npm ci`를 실행하고 `apps/mobile`에서 `npm run build`와 `npx --no-install cap sync android`를 실행한다. 루트 npm workspaces와 앱의 build 스크립트, Capacitor CLI가 필요하다.
+
+Gradle의 `:app:assembleRelease`에 `versionName`과 `versionCode`를 전달한다. 앱의 Gradle 설정은 이 속성을 읽고 Jenkins가 주입한 `KEYSTORE`, `STORE_PASSWORD`, `KEY_ALIAS`, `KEY_PASSWORD`로 서명해야 한다. `apksigner verify`가 성공하면 APK를 `dist/shaller-$RELEASE_TAG.apk`로 복사하고 `apk`라는 이름으로 다음 컨테이너에 전달한다.
+
+### 3. Build server image
+
+서버 컨테이너에서 작업 디렉터리를 비우고 `source`를 복원한다. `source.tar`를 푼 `server-context`만 Docker 빌드에 사용하므로 Android 빌드 결과와 서명 파일은 포함되지 않는다. `apps/web/Dockerfile`에 빌드 인자 `APP_VERSION`을 전달하고 이미지의 `org.opencontainers.image.revision` 라벨에 `REVISION`을 기록한다. 이 단계가 끝나면 이미지는 해당 호스트의 Docker 데몬에만 있다.
+
+### 4. Publish
+
+1. `apk`를 복원하고 Jenkins의 `archiveArtifacts`로 파일과 지문을 보관한다.
+2. `github-release` 토큰으로 `library-gdp/shaller`의 `refs/tags/$RELEASE_TAG`를 `REVISION`에 생성한다. 기존 태그가 있으면 여기서 중단한다.
+3. `registry-push` 자격 증명으로 로그인해 `SERVER_IMAGE`를 push한다. 로그인 정보는 임시 `DOCKER_CONFIG`에 저장하고 셸 종료 시 삭제한다.
+4. [GitHub Release](https://cli.github.com/manual/gh_release_create)를 `--verify-tag`로 생성하고 APK를 첨부한다. 릴리스 본문에는 이미지 주소와 커밋 SHA를 기록한다.
+
+## 결과 확인과 실패 복구
+
+성공 후 Git 태그가 가리키는 커밋, 이미지의 revision 라벨, 릴리스 본문의 SHA가 일치하는지 확인한다. Jenkins에 보관된 APK와 GitHub 첨부 파일의 체크섬도 비교한다.
+
+태그 생성, 이미지 push, 릴리스 생성은 각각 별도로 완료된다. 실패 시 자동으로 되돌리지 않으므로 Jenkins 콘솔과 게시 대상의 실제 상태를 함께 확인한다.
+
+| 중단 지점 | 확인 및 조치 |
+| --- | --- |
+| Docker agent 시작 또는 빌드 | 이미지 접근 권한, 누락된 입력, 서명 설정, Docker 소켓 권한을 확인한다. 태그 생성 전이면 원인을 수정하고 다시 실행한다. |
+| Git 태그 생성 | 토큰 권한과 같은 이름의 태그 존재 여부를 확인한다. 기존 릴리스가 있다면 새 버전을 사용한다. |
+| 레지스트리 로그인 또는 push | 이미 생성된 Git 태그와 레지스트리의 이미지 유무를 확인한다. 같은 버전으로 재실행하면 태그 생성에서 중단된다. 재빌드가 필요하면 버전을 올린다. |
+| 릴리스 생성 또는 APK 첨부 | 태그와 이미지의 커밋을 대조하고 GitHub 초안과 첨부 상태를 확인한다. 일치하면 해당 Jenkins 빌드에 보관한 APK로 같은 태그의 릴리스를 마무리한다. |
