@@ -20,21 +20,179 @@ erDiagram
     session ||--o{ delivery : targets
 ```
 
-PostgreSQL에서 I는 BIGINT, T는 TEXT, B는 BYTEA, bool은 BOOLEAN이다. `?`만 NULL 허용. 시간은 UTC 초, 날짜는 스터디 시간대의 YYYY-MM-DD로 저장한다. `id`는 별도 표시가 없으면 I 기본키, `→`는 외래키이며 기본 삭제 정책은 RESTRICT다. 모든 수정 가능 행에 version I 기본 1을 두고 변경 때 증가시킨다. 각 테이블의 id는 모든 스터디에 걸쳐 고유하다. 스터디 안에서의 회차 번호는 meeting.round_no로 구분한다.
+타입은 PostgreSQL 기준이며 `?`가 붙은 필드만 NULL을 허용한다. 시각은 UTC 기준 초로, 날짜는 스터디 시간대의 `YYYY-MM-DD` 형식으로 저장한다. 외래키의 기본 삭제 정책은 `RESTRICT`다. 각 테이블의 `id`는 모든 스터디에 걸쳐 고유하다.
 
-| 테이블 | 필드 | 키·검증 및 용도 |
+수정 가능한 모든 행에는 아래 공통 필드를 추가한다.
+
+| 필드 | 타입 | 설명과 제약 |
 | --- | --- | --- |
-| member | id, study_id I→study, nickname T, joined_at I, status T, left_at I?, first_round I, excluded_from I?, personal_hash B? | UNIQUE(study_id,id). 소속 변경 불가. active, expelled, left. 공백 이름 거부. 재적 회차 범위는 first_round 이상 excluded_from 미만(없으면 계속). 활성일 때만 개인 해시 존재, UNIQUE |
-| study | id, admin_id I, create_key T UNIQUE, invite_hash B? UNIQUE, name T, zone T, weekday I, start_min I, end_min I, lead_min I, minimum I, enabled bool, n I, m I, rule_epoch I | (id,admin_id)→member(study_id,id) 지연 FK. IANA 시간대 고정, ISO 요일 1~7, 하루 중 분 0≤시작<종료≤1440, 마감 선행 분≥0, 최소 인원≥1, 1≤M≤N 제안 |
-| session | token_hash B PK, member_id I→member, expires_at I, platform T, push_token B? | web, android, ios. 앱 토큰은 암호화. 구성원 인덱스 |
-| rest | id, member_id I→member, first_day T, last_day T | 시작≤종료, 양 끝 포함 |
-| meeting | id, study_id I→study, round_no I, starts I, ends I, deadline I, weekday I, start_min I, end_min I, lead_min I, minimum I, deadline_count I?, decision T, revision I, closed_at I?, enabled bool?, n I?, m I?, rule_epoch I? | UNIQUE(study_id,id), UNIQUE(study_id,round_no), round_no≥1. deadline≤starts<ends. decision은 pending, sufficient, required, proceed. 종료 시 규칙 복사. `WHERE closed_at IS NULL`인 study_id 부분 유일 인덱스, starts 인덱스 |
-| participation | meeting_id I→meeting, member_id I→member, study_id I, response T?, signed_up bool, title T?, attended bool, presented bool | 앞 두 열 복합 PK, 역순 인덱스. 응답 yes/no, NULL 또는 행 없음은 미응답. bool 기본 false, 제목은 선택 |
-| material | id T PK, meeting_id I, member_id I, url T?, filename T?, content B?, created_at I | 두 ID→participation 복합 FK. URL 하나 또는 파일명과 본문 한 쌍. 목록 조회에서 본문 제외 |
-| post | id T PK, study_id I, author_id I→member, parent_id T?, body T, created_at I, deleted_at I? | UNIQUE(study_id,id). 부모 없으면 공지. 삭제 시 본문 비우고 자식 관계 보존 |
-| preference | member_id I→member, kind T, enabled bool | 앞 두 열 PK. 종류는 [알림 표](operations.md) 참조 |
-| notification | id, member_id I→member, kind T, event_key T, target T, created_at I, invalid bool | UNIQUE(member_id,kind,event_key), 구성원·생성시각 인덱스. target은 허용된 내부 경로 |
-| delivery | notification_id I→notification, token_hash B→session, attempts I, next_at I, state T | 앞 두 열 PK. session 삭제 시 CASCADE. 대기·성공·포기, 상태와 다음 시각 인덱스 |
+| `version` | BIGINT | 동시 수정 감지에 쓰는 행 버전. 1부터 시작해 변경할 때마다 증가한다. |
+
+### 구성원 (`member`)
+
+스터디에 가입한 한 사람의 접속 정보와 재적 범위를 기록한다. 구성원은 정확히 한 스터디에 속한다. 같은 사람이 다른 스터디에 가입하면 별도 행을 만든다. 복합 외래키 참조를 위해 `UNIQUE(study_id, id)`를 둔다.
+
+| 필드 | 타입 | 설명과 제약 |
+| --- | --- | --- |
+| `id` | BIGINT | 기본키. 구성원 식별자 |
+| `study_id` | BIGINT | 외래키 → `study.id`. 가입 후 변경할 수 없다. |
+| `nickname` | TEXT | 표시 이름. 공백만으로 된 이름은 허용하지 않는다. |
+| `joined_at` | BIGINT | 가입 시각 |
+| `status` | TEXT | 재적 상태. 활동 중 `active`, 추방 `expelled`, 탈퇴 `left` |
+| `left_at` | BIGINT? | 추방 또는 탈퇴 시각 |
+| `first_round` | BIGINT | 재적에 포함되는 첫 회차 번호 |
+| `excluded_from` | BIGINT? | 재적에서 제외되는 첫 회차 번호. NULL이면 이후에도 계속 포함한다. |
+| `personal_hash` | BYTEA? | 개인 접속 링크의 비밀값 해시. 활동 중에만 존재하며 중복을 허용하지 않는다. |
+
+### 스터디 (`study`)
+
+스터디별로 운영자 한 명을 지정하고 신규 회차의 기본 일정과 발표 의무 규칙을 관리한다. N과 M의 범위는 `1 ≤ M ≤ N`으로 제안한다.
+
+| 필드 | 타입 | 설명과 제약 |
+| --- | --- | --- |
+| `id` | BIGINT | 기본키. 스터디 식별자 |
+| `admin_id` | BIGINT | 같은 스터디의 운영자. 지연 복합 외래키 `(id, admin_id)` → `member(study_id, id)` |
+| `create_key` | TEXT | 스터디 생성 요청 UUID. 중복 생성 방지를 위해 유일해야 한다. |
+| `invite_hash` | BYTEA? | 다회용 초대 링크의 비밀값 해시. 중복을 허용하지 않는다. |
+| `name` | TEXT | 스터디 이름 |
+| `zone` | TEXT | 고정된 IANA 시간대 |
+| `weekday` | BIGINT | 정기 모임의 ISO 요일. 월요일 1부터 일요일 7까지 |
+| `start_min` | BIGINT | 자정부터 시작까지의 분. 0 이상이며 종료 분보다 작다. |
+| `end_min` | BIGINT | 자정부터 종료까지의 분. 최대 1440 |
+| `lead_min` | BIGINT | 시작 몇 분 전에 참석 조사를 마감할지 나타내는 값. 0 이상 |
+| `minimum` | BIGINT | 정상 진행에 필요한 최소 참석 예정 인원. 1명 이상 |
+| `enabled` | BOOLEAN | 발표 의무 규칙의 활성화 여부 |
+| `n` | BIGINT | 평가에 사용하는 최근 실제 출석 횟수 N |
+| `m` | BIGINT | 최근 N회 출석 중 필요한 최소 발표 횟수 M |
+| `rule_epoch` | BIGINT | 평가 구간 번호. 변경 기준은 [열린 질문](#열린-질문과-검증용-가정) 참조 |
+
+### 기기 세션 (`session`)
+
+구성원이 웹이나 앱에 접속할 때 발급한 세션을 기록한다. 구성원별 조회를 위해 `member_id`에 인덱스를 둔다.
+
+| 필드 | 타입 | 설명과 제약 |
+| --- | --- | --- |
+| `token_hash` | BYTEA | 기본키. 세션 토큰 해시 |
+| `member_id` | BIGINT | 외래키 → `member.id`. 세션을 발급받은 구성원 |
+| `expires_at` | BIGINT | 세션 만료 시각 |
+| `platform` | TEXT | 접속 환경. `web`, `android`, `ios` |
+| `push_token` | BYTEA? | 암호화한 앱 푸시 토큰 |
+
+### 휴식 (`rest`)
+
+구성원이 등록한 휴식 기간 한 건을 기록한다. 시작일과 종료일을 모두 포함한다.
+
+| 필드 | 타입 | 설명과 제약 |
+| --- | --- | --- |
+| `id` | BIGINT | 기본키. 휴식 식별자 |
+| `member_id` | BIGINT | 외래키 → `member.id`. 휴식을 등록한 구성원 |
+| `first_day` | TEXT | 휴식 시작일 |
+| `last_day` | TEXT | 휴식 종료일. 시작일과 같거나 이후여야 한다. |
+
+### 회차 (`meeting`)
+
+모임 한 번의 일정과 마감 판정을 기록한다. 생성할 때 기본 일정을 복사하고 종료할 때 발표 의무 규칙을 복사한다. `starts`에 인덱스를 두고, `study_id`에 `WHERE closed_at IS NULL` 조건의 부분 유일 인덱스를 두어 스터디마다 열린 회차를 하나로 제한한다. `UNIQUE(study_id, id)`와 `UNIQUE(study_id, round_no)`를 둔다.
+
+| 필드 | 타입 | 설명과 제약 |
+| --- | --- | --- |
+| `id` | BIGINT | 기본키. 회차 식별자 |
+| `study_id` | BIGINT | 외래키 → `study.id`. 회차가 속한 스터디 |
+| `round_no` | BIGINT | 스터디별로 1부터 순차 증가하는 회차 번호 |
+| `starts` | BIGINT | 예정 시작 시각 |
+| `ends` | BIGINT | 예정 종료 시각. 시작 시각보다 늦어야 한다. |
+| `deadline` | BIGINT | 참석 조사 마감 시각. 시작 시각과 같거나 이전이어야 한다. |
+| `weekday` | BIGINT | 이월에 사용할 정기 요일 |
+| `start_min` | BIGINT | 자정부터 정기 시작 시각까지의 분 |
+| `end_min` | BIGINT | 자정부터 정기 종료 시각까지의 분 |
+| `lead_min` | BIGINT | 시작 시각에서 마감 시각을 구할 때 빼는 분 수 |
+| `minimum` | BIGINT | 마감 판정에 적용할 최소 참석 예정 인원 |
+| `deadline_count` | BIGINT? | 마감 당시 재적자 중 참석 예정으로 응답한 인원. 판정 전에는 NULL |
+| `decision` | TEXT | 마감 대기 `pending`, 인원 충족 `sufficient`, 운영자 결정 필요 `required`, 정상 진행 확정 `proceed` |
+| `revision` | BIGINT | 일정 변경이나 이월 때 증가하는 번호. 이전 알림 예약을 무효화한다. |
+| `closed_at` | BIGINT? | 실제 종료 처리 시각. NULL이면 열린 회차 |
+| `enabled` | BOOLEAN? | 종료 당시 발표 의무 규칙의 활성화 여부 |
+| `n` | BIGINT? | 종료 당시 평가 대상 출석 횟수 N |
+| `m` | BIGINT? | 종료 당시 최소 발표 횟수 M |
+| `rule_epoch` | BIGINT? | 종료 당시 평가 구간 번호 |
+
+### 참여 (`participation`)
+
+한 회차에서 구성원 한 명의 참석 응답, 발표 신청, 실제 출석과 실제 발표를 각각 기록한다. `(meeting_id, member_id)`가 복합 기본키이며 구성원별 조회를 위해 역순 인덱스도 둔다. 모든 BOOLEAN 필드의 기본값은 `false`다.
+
+| 필드 | 타입 | 설명과 제약 |
+| --- | --- | --- |
+| `meeting_id` | BIGINT | 대상 회차. `study_id`와 함께 `meeting` 참조 |
+| `member_id` | BIGINT | 참여자. `study_id`와 함께 `member` 참조 |
+| `study_id` | BIGINT | 회차와 참여자가 함께 속한 스터디 |
+| `response` | TEXT? | 참석 예정 `yes` 또는 불참 예정 `no`. NULL이거나 행이 없으면 미응답 |
+| `signed_up` | BOOLEAN | 발표 신청 여부. 제목 없이도 신청할 수 있다. |
+| `title` | TEXT? | 발표 제목 |
+| `attended` | BOOLEAN | 실제 출석 여부 |
+| `presented` | BOOLEAN | 실제 발표 여부 |
+
+### 발표 자료 (`material`)
+
+참여자가 공유한 자료 한 건을 저장한다. `(meeting_id, member_id)`는 `participation`의 복합 기본키를 참조한다. URL만 저장하거나 파일명과 본문을 한 쌍으로 저장한다.
+
+| 필드 | 타입 | 설명과 제약 |
+| --- | --- | --- |
+| `id` | TEXT | 기본키. 자료 식별자 |
+| `meeting_id` | BIGINT | 자료를 공유한 회차 |
+| `member_id` | BIGINT | 자료를 공유한 구성원 |
+| `url` | TEXT? | 외부 자료 주소 |
+| `filename` | TEXT? | 업로드한 파일 이름 |
+| `content` | BYTEA? | 파일 본문. 목록 조회에서는 제외한다. |
+| `created_at` | BIGINT | 자료 등록 시각 |
+
+### 게시물 (`post`)
+
+공지와 댓글을 같은 테이블에 저장한다. 댓글의 부모를 참조하기 위해 `UNIQUE(study_id, id)`를 둔다. 삭제할 때 본문을 비우고 댓글과의 연결은 유지한다.
+
+| 필드 | 타입 | 설명과 제약 |
+| --- | --- | --- |
+| `id` | TEXT | 기본키. 게시물 식별자 |
+| `study_id` | BIGINT | 작성자와 부모 게시물이 속한 스터디 |
+| `author_id` | BIGINT | 작성자. `study_id`와 함께 `member`를 참조한다. 작성 후 변경할 수 없다. |
+| `parent_id` | TEXT? | 부모 게시물. `study_id`와 함께 `post`를 참조한다. NULL이면 공지, 값이 있으면 댓글 |
+| `body` | TEXT | 게시물 본문 |
+| `created_at` | BIGINT | 작성 시각 |
+| `deleted_at` | BIGINT? | 삭제 시각 |
+
+### 알림 수신 설정 (`preference`)
+
+구성원별로 어떤 알림을 받을지 저장한다. `(member_id, kind)`가 복합 기본키다.
+
+| 필드 | 타입 | 설명과 제약 |
+| --- | --- | --- |
+| `member_id` | BIGINT | 외래키 → `member.id`. 설정을 소유한 구성원 |
+| `kind` | TEXT | [알림 계약](operations.md#알림-계약)에 정의한 알림 종류 |
+| `enabled` | BOOLEAN | 해당 종류의 알림 수신 허용 여부 |
+
+### 알림 (`notification`)
+
+구성원의 알림함에 표시할 이벤트 한 건을 기록한다. `(member_id, kind, event_key)` 조합은 유일하며, 알림함 조회를 위해 `(member_id, created_at)`에 인덱스를 둔다.
+
+| 필드 | 타입 | 설명과 제약 |
+| --- | --- | --- |
+| `id` | BIGINT | 기본키. 알림 식별자 |
+| `member_id` | BIGINT | 외래키 → `member.id`. 수신자 |
+| `kind` | TEXT | 알림 종류 |
+| `event_key` | TEXT | 같은 이벤트의 중복 알림을 막는 식별값 |
+| `target` | TEXT | 알림을 열 때 이동할 허용된 내부 경로 |
+| `created_at` | BIGINT | 알림 생성 시각 |
+| `invalid` | BOOLEAN | 알림 무효 여부. 무효가 되면 발송을 중지한다. |
+
+### 푸시 발송 (`delivery`)
+
+알림 한 건의 발송 상태를 기기 세션별로 추적한다. `(notification_id, token_hash)`가 복합 기본키이며, 발송 대상을 찾기 위해 `(state, next_at)`에 인덱스를 둔다.
+
+| 필드 | 타입 | 설명과 제약 |
+| --- | --- | --- |
+| `notification_id` | BIGINT | 외래키 → `notification.id`. 발송할 알림 |
+| `token_hash` | BYTEA | 외래키 → `session.token_hash`. 대상 세션. 세션 삭제 시 발송 행도 삭제한다(`CASCADE`). |
+| `attempts` | BIGINT | 발송 시도 횟수 |
+| `next_at` | BIGINT | 다음 발송 시도 시각 |
+| `state` | TEXT | 발송 상태. 대기, 성공, 포기 |
 
 ## 스터디 생성과 참조 무결성
 
