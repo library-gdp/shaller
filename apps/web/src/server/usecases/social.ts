@@ -2,7 +2,7 @@ import { fail, match, validate, type Context, type Result } from './context.ts';
 import { registerDevice } from './device.ts';
 import { socialSchemas, kinds } from '../../../../../packages/contracts/social.ts';
 
-export { notifyJoined, notifyMeeting, reconcile } from './notifications.ts';
+export { notificationConditions, notifyJoined, notifyMeeting, reconcile } from './notifications.ts';
 
 function page(ctx: Context, rows: unknown[]) {
   return { items: rows.slice(0, ctx.limit), next: rows.length > ctx.limit ? ctx.cursor + ctx.limit : null };

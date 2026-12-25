@@ -25,9 +25,13 @@ async function claim(source: Pool, now: number) {
           AND s.expires_at>$1 AND s.platform='android' AND s.push_token IS NOT NULL
           AND d.attempts<$2
           AND (n.kind NOT IN ('reminder','unanswered') OR EXISTS (
-            SELECT FROM meeting a WHERE a.study_id=m.study_id AND a.closed_at IS NULL
+            SELECT FROM meeting a JOIN study st ON st.id=a.study_id
+            WHERE a.study_id=m.study_id AND a.closed_at IS NULL
             AND n.event_key=a.id::text || ':' || a.revision::text
-            AND CASE WHEN n.kind='reminder' THEN a.starts>$1 ELSE
+            AND CASE WHEN n.kind='reminder' THEN a.starts>$1
+              AND NOT EXISTS (SELECT FROM rest r WHERE r.member_id=m.id
+                AND (to_timestamp(a.starts) AT TIME ZONE st.zone)::date BETWEEN r.first_day::date AND r.last_day::date)
+            ELSE
               a.deadline>$1 AND NOT EXISTS (SELECT FROM participation r
                 WHERE r.meeting_id=a.id AND r.member_id=m.id AND r.response IS NOT NULL) END
           ))) eligible

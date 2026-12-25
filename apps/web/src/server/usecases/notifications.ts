@@ -67,24 +67,39 @@ export async function scheduledAlerts(db: PoolClient, studyId: number, now: numb
   }
 }
 
-export async function reconcile(db: PoolClient, study: Study, now: number, versionKey: string) {
-  await retireSchedules(db, study.id);
+export async function notificationConditions(
+  db: PoolClient, study: Study, now: number,
+  results?: Awaited<ReturnType<typeof evaluation>>,
+) {
   const { rows: [open] } = await db.query('SELECT id FROM meeting WHERE study_id=$1 AND closed_at IS NULL', [study.id]);
   const desired = new Map<string, { member: number, kind: Kind, meeting: number }>();
-  for (const row of await evaluation(db, study, now)) {
+  for (const row of results ?? await evaluation(db, study, now)) {
     const member = row.member_id;
     for (const meeting of row.warningRounds) {
       desired.set(member + ':warning:' + meeting, { member, kind: 'warning', meeting });
     }
     if (row.preview) desired.set(member + ':preview:' + open.id, { member, kind: 'preview', meeting: open.id });
   }
+  return desired;
+}
+
+export async function reconcile(
+  db: PoolClient, study: Study, now: number, versionKey: string,
+  before: Awaited<ReturnType<typeof notificationConditions>>,
+) {
+  await retireSchedules(db, study.id);
+  const results = await evaluation(db, study, now);
+  const desired = await notificationConditions(db, study, now, results);
   const existing = await db.query(
     `SELECT n.id,n.member_id,n.kind,split_part(n.event_key,':',1) meeting
      FROM notification n JOIN member m ON m.id=n.member_id
      WHERE m.study_id=$1 AND n.kind IN ('warning','preview') AND NOT n.invalid`, [study.id]);
   const retired = existing.rows.filter(n => !desired.delete(n.member_id + ':' + n.kind + ':' + n.meeting));
   await invalidate(db, retired.map(n => n.id));
-  for (const { member, kind, meeting } of desired.values()) {
+  // A muted condition may have no inbox row. Re-enabling does not make it new.
+  for (const [key, { member, kind, meeting }] of desired) {
+    if (before.has(key)) continue;
     await emit(db, study.id, now, kind, meeting + ':' + versionKey, '/meetings/' + meeting, { only: member });
   }
+  return results;
 }

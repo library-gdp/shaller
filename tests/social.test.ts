@@ -7,7 +7,7 @@ import { migrate } from '../apps/web/src/server/db/migrate.ts';
 import { drain } from '../apps/web/src/server/jobs/delivery.ts';
 import { scheduledAlerts } from '../apps/web/src/server/usecases/notifications.ts';
 import { runJobs } from '../apps/web/src/server/jobs/index.ts';
-import { notifyJoined, notifyMeeting, reconcile, social } from '../apps/web/src/server/usecases/social.ts';
+import { notificationConditions, notifyJoined, notifyMeeting, reconcile, social } from '../apps/web/src/server/usecases/social.ts';
 import type { Context } from '../apps/web/src/server/usecases/context.ts';
 
 const connectionString = process.env.TEST_DATABASE_URL;
@@ -92,17 +92,24 @@ test('R19, R20, R23 board, notifications and Android delivery', { skip: !connect
       [{ deadline_count: 1 }, { deadline_count: 0 }]);
   });
 
-  await t.test('re-evaluate a warning without repeating unchanged previews', async () => {
+  await t.test('correction retires a warning without backfilling muted warnings or previews', async () => {
+    for (const kind of ['warning', 'preview']) await act(2, 'PUT', 'preferences', { kind, enabled: false });
     await transaction(async db => {
+      await db.query('INSERT INTO participation(study_id,member_id,meeting_id,attended) VALUES(1,2,1,true)');
+      const before = await notificationConditions(db, studies[0], now);
       await db.query(`UPDATE meeting SET closed_at=85500,enabled=true,n=1,m=1,rule_epoch=1,decision='proceed' WHERE id=1`);
       await db.query(`INSERT INTO meeting(study_id,round_no,starts,ends,deadline,weekday,start_min,end_min,lead_min,minimum)
         VALUES (1,2,600000,603600,599400,2,600,660,10,2)`);
-      await reconcile(db, studies[0], now, 'meeting:1:4');
-      await db.query('UPDATE participation SET presented=true WHERE meeting_id=1');
-      await reconcile(db, studies[0], now, 'meeting:1:5');
+      await reconcile(db, studies[0], now, 'meeting:1:4', before);
+    }, source);
+    for (const kind of ['warning', 'preview']) await act(2, 'PUT', 'preferences', { kind, enabled: true }, 2);
+    await transaction(async db => {
+      const before = await notificationConditions(db, studies[0], now);
+      await db.query('UPDATE participation SET presented=true WHERE meeting_id=1 AND member_id=1');
+      await reconcile(db, studies[0], now, 'meeting:1:5', before);
       const result = await db.query("SELECT kind,invalid FROM notification WHERE kind IN ('warning','preview') ORDER BY id");
       assert.deepEqual(result.rows, [
-        { kind: 'warning', invalid: true }, { kind: 'preview', invalid: false }, { kind: 'preview', invalid: false },
+        { kind: 'warning', invalid: true }, { kind: 'preview', invalid: false },
       ]);
     }, source);
   });
@@ -139,6 +146,17 @@ test('R19, R20, R23 board, notifications and Android delivery', { skip: !connect
     now += 60;
     await drain(source, clock, send);
     assert.equal(sends, 3); // only the schedule reminder
+    // At 600000 seconds it is January 8 in Seoul and January 7 in UTC.
+    await source.query('UPDATE meeting SET revision=revision+1 WHERE id=3');
+    await transaction(db => scheduledAlerts(db, 1, now), source);
+    await drain(source, clock, async () => { throw new Error('retry'); });
+    await source.query("INSERT INTO rest(member_id,first_day,last_day) VALUES(1,'1970-01-08','1970-01-08')");
+    now += 60;
+    await drain(source, clock, send);
+    assert.equal(sends, 3);
+    const retired = await source.query(`SELECT d.state,d.attempts FROM delivery d JOIN notification n ON n.id=d.notification_id
+      WHERE n.kind='reminder' AND n.event_key='3:2'`);
+    assert.deepEqual(retired.rows, [{ state: 'failed', attempts: 1 }]);
     await join(4);
     await drain(source, clock, async () => { throw { code: 'messaging/registration-token-not-registered' }; });
     assert.equal((await source.query('SELECT FROM session WHERE push_token IS NOT NULL')).rowCount, 0);
