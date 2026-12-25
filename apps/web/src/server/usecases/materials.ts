@@ -1,3 +1,5 @@
+import { PDFDocument } from 'pdf-lib';
+import sharp from 'sharp';
 import { meetingSchemas as schemas } from '../../../../../packages/contracts/meetings.ts';
 import { isUtf8 } from 'node:buffer';
 import { statfs } from 'node:fs/promises';
@@ -8,14 +10,26 @@ import { notifyMeeting } from './social.ts';
 
 const maxBytes = 10 * 1024 * 1024;
 
-function validFormat(filename: string, data: Buffer) {
+async function validFormat(filename: string, data: Buffer) {
   if (/\.txt$/i.test(filename)) return !data.includes(0) && isUtf8(data);
-  if (/\.pdf$/i.test(filename)) return /^%PDF-\d\.\d/.test(data.toString('latin1', 0, 8))
-    && data.subarray(-1024).toString('latin1').trimEnd().endsWith('%%EOF');
-  if (/\.png$/i.test(filename)) return data.subarray(0, 16).toString('hex') === '89504e470d0a1a0a0000000d49484452'
-    && data.subarray(-12).toString('hex') === '0000000049454e44ae426082';
-  return /\.jpe?g$/i.test(filename) && data.subarray(0, 3).toString('hex') === 'ffd8ff'
-    && data.subarray(-2).toString('hex') === 'ffd9';
+  try {
+    if (/\.pdf$/i.test(filename)) {
+      if (!/^%PDF-\d\.\d/.test(data.toString('latin1', 0, 8))
+          || !data.subarray(-1024).toString('latin1').trimEnd().endsWith('%%EOF')) return false;
+      const document = await PDFDocument.load(data, { throwOnInvalidObject: true, updateMetadata: false });
+      return document.getPageCount() > 0;
+    }
+    const png = /\.png$/i.test(filename) && data.subarray(0, 8).toString('hex') === '89504e470d0a1a0a'
+      && data.subarray(-12).toString('hex') === '0000000049454e44ae426082';
+    const jpeg = /\.jpe?g$/i.test(filename) && data.subarray(0, 3).toString('hex') === 'ffd8ff'
+      && data.subarray(-2).toString('hex') === 'ffd9';
+    if (!png && !jpeg) return false;
+    // Pixel statistics require decoding the raster, including the compressed image data.
+    await sharp(data, { limitInputPixels: 24_000_000, failOn: 'warning' }).stats();
+    return true;
+  } catch {
+    return false;
+  }
 }
 
 async function parse({ body }: Context) {
@@ -26,7 +40,6 @@ async function parse({ body }: Context) {
     if (size > maxBytes) fail(413);
     if (!size || !name.trim() || name.length > 255 || /[\p{Cc}/\\]/u.test(name)) fail(422);
     const content = Buffer.from(await body.file.arrayBuffer());
-    if (!validFormat(name, content)) fail(422);
     return { id, filename: name, content, url: null };
   }
   const url = body.url as string;
@@ -53,6 +66,7 @@ export async function attach(ctx: Context, meeting: Row) {
     'SELECT signed_up,presented FROM participation WHERE meeting_id=$1 AND member_id=$2', [meeting.id, me.id]);
   if (!own || !canAttach(meeting, own)) fail(409);
   if (content) {
+    if (!await validFormat(filename, content)) fail(422);
     // Single-host deployments may mount the PostgreSQL volume at a separate path.
     const { bavail, bsize } = await statfs(process.env.MATERIAL_DISK_PATH || '.');
     if (bavail * bsize < content.length * 3 + 64 * 1024 * 1024) fail(413);

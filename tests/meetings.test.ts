@@ -1,3 +1,5 @@
+import { PDFDocument } from 'pdf-lib';
+import sharp from 'sharp';
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import pg from 'pg';
@@ -86,8 +88,14 @@ test('deadline, scheduling, materials, closure, correction and study boundaries'
   const file = new FormData();
   const id = crypto.randomUUID();
   file.set('id', id);
-  file.set('file', new File(['test'], 'bad.pdf'));
-  await post('materials', file, 8, 3, 422);
+  for (const invalid of [
+    new File(['%PDF-1.4\n%%EOF'], 'bad.pdf'),
+    new File([Uint8Array.of(255, 216, 255, 255, 217)], 'bad.jpg'),
+    new File([Buffer.from('89504e470d0a1a0a0000000d494844520000000049454e44ae426082', 'hex')], 'bad.png'),
+  ]) {
+    file.set('file', invalid);
+    await post('materials', file, 8, 3, 422);
+  }
   file.set('file', new File([new Uint8Array(10 * 1024 * 1024 + 1)], 'large.txt'));
   await post('materials', file, 8, 3, 413);
   file.set('file', new File(['테스트'], '파일.txt'));
@@ -123,6 +131,10 @@ test('deadline, scheduling, materials, closure, correction and study boundaries'
   assert.equal((await get('meetings/current')).version, 13);
   const competing = await Promise.all([1, 2].map(() => call('POST', base + '/close', 1, 13, {})));
   assert.deepEqual(competing.map(r => r.status).sort(), [200, 409]);
+  const completed = await competing.find(r => r.ok)!.json();
+  assert.deepEqual(completed.evaluation, (await get('stats')).items);
+  assert.equal(completed.evaluation[1].warnings, 1);
+  assert.equal('warningRounds' in completed.evaluation[1], false);
   assert.equal((await get('meetings/current')).round_no, 2);
   assert.equal((await get('meetings/current', 2)).id, other.meeting.id);
   assert.equal((await get('stats?member_id=3')).items[0].warnings, 1);
@@ -144,4 +156,20 @@ test('deadline, scheduling, materials, closure, correction and study boundaries'
   assert.equal((await get('meetings?limit=1')).next, 1);
   assert.equal((await get('meetings?cursor=1')).next, null);
   await get('meetings?from=2026-02-30', 1, 422);
+
+  const otherBase = 'meetings/' + other.meeting.id;
+  await json(call('PUT', otherBase + '/signup', 2, 1, {}));
+  const document = await PDFDocument.create();
+  document.addPage();
+  const image = sharp({ create: { width: 5, height: 5, channels: 3, background: 'red' } });
+  const valid = [
+    new File([new Uint8Array(await document.save())], 'sample.pdf'),
+    new File([new Uint8Array(await image.png().toBuffer())], 'sample.png'),
+    new File([new Uint8Array(await image.jpeg().toBuffer())], 'sample.jpg'),
+  ];
+  for (const [index, item] of valid.entries()) {
+    file.set('id', crypto.randomUUID());
+    file.set('file', item);
+    await json(call('POST', otherBase + '/materials', 2, index + 2, file), 201);
+  }
 });

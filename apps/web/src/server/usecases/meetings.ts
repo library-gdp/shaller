@@ -6,7 +6,7 @@ import {
 import { fail, match, validate, type Context, type Result, type Study } from './context.ts';
 import { attach, download } from './materials.ts';
 import { currentCount, detail, listing, numericId, type Row } from './meeting-queries.ts';
-import { notifyMeeting, reconcile } from './social.ts';
+import { notificationConditions, notifyMeeting, reconcile } from './social.ts';
 
 export { evaluation } from './meeting-queries.ts';
 
@@ -70,17 +70,20 @@ async function close(ctx: Context, meeting: Row) {
   if (meeting.decision === 'required') fail(409, 'decision_required');
   const result = closeMeeting(meeting, study, now, meeting.current_count);
   const { closed_at, enabled, n, m, rule_epoch } = result.closed;
+  const before = await notificationConditions(db, study, now);
   const { rows: [closed] } = await db.query(
     'UPDATE meeting SET closed_at=$2,enabled=$3,n=$4,m=$5,rule_epoch=$6 WHERE id=$1 RETURNING *',
     [meeting.id, closed_at, enabled, n, m, rule_epoch]);
   const next = await insert(db, study.id, result.next);
-  await reconcile(db, study, now, `meeting:${meeting.id}:${closed.version}`);
-  return { data: { closed, next } };
+  const results = await reconcile(db, study, now, `meeting:${meeting.id}:${closed.version}`, before);
+  const evaluation = results.map(({ warningRounds, ...row }) => row);
+  return { data: { closed, next, evaluation } };
 }
 
 async function participate(ctx: Context, meeting: Row, action: string, targetId?: string) {
   const { db, me, admin, study, body, now } = ctx;
   const memberId = targetId ? numericId(targetId) : me.id;
+  const before = meeting.closed_at !== null ? await notificationConditions(db, study, now) : null;
   const keys = [meeting.id, memberId, study.id];
   if (action === 'response') {
     validate(schemas.response, body);
@@ -113,7 +116,7 @@ async function participate(ctx: Context, meeting: Row, action: string, targetId?
   // A single meeting version guards all its dependent writes, including newly inserted rows.
   const { rows: [updated] } = await db.query('UPDATE meeting SET version=version+1 WHERE id=$1 RETURNING version',
     [meeting.id]);
-  if (meeting.closed_at !== null) await reconcile(db, study, now, `meeting:${meeting.id}:${updated.version}`);
+  if (before) await reconcile(db, study, now, `meeting:${meeting.id}:${updated.version}`, before);
 }
 
 export async function meetings(ctx: Context): Promise<Result | undefined> {
