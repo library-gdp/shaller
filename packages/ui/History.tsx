@@ -31,7 +31,7 @@ export default function History(props: ScreenProps) {
   const { study } = props
   const today = Temporal.Now.plainDateISO(study.zone)
   const [month, setMonth] = useState(today.toPlainYearMonth())
-  const [query, setQuery] = useState('')
+  const [{ query, sequence }, setSearch] = useState({ query: '', sequence: 0 })
   const [draft, setDraft] = useState('')
   const range = monthRange(month)
   function move(months: number) {
@@ -50,14 +50,17 @@ export default function History(props: ScreenProps) {
       </section>
       <section className="panel stack">
         <h2>전체 발표 검색</h2>
-        <form className="stack" onSubmit={event => { event.preventDefault(); setQuery(draft.trim()) }}>
+        <form className="stack" onSubmit={event => {
+          event.preventDefault()
+          setSearch({ query: draft.trim(), sequence: sequence + 1 })
+        }}>
           <label>제목 또는 발표자<input type="search" maxLength={512} value={draft}
-            onChange={event => { setDraft(event.target.value); if (!event.target.value.trim()) setQuery('') }}/></label>
+            onChange={event => { setDraft(event.target.value); if (!event.target.value.trim()) setSearch({ query: '', sequence }) }}/></label>
           <button className="primary" disabled={!draft.trim()}><Search size={17}/> 검색</button>
         </form>
         {query && <>
           <h3>‘{query}’ 검색 결과</h3>
-          <TalkList key={query} {...props} path={'talks?q=' + encodeURIComponent(query)}/>
+          <TalkList key={sequence} {...props} path={'talks?q=' + encodeURIComponent(query)}/>
         </>}
       </section>
     </div>
