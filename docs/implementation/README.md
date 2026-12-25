@@ -1,6 +1,6 @@
-# 단일 스터디 구현 설계
+# 다중 스터디 구현 설계
 
-[요구사항](../requirements/requirements.md) R01~R21을 [비즈니스 규칙](../requirements/business-rules.md)과 [MVP 범위](../requirements/mvp.md)에 맞춰 구현하는 제안이다. 한 서버가 하나의 열린 회차를 관리한다. 세 플랫폼은 같은 화면과 API를 사용한다.
+[요구사항](../requirements/requirements.md) R01~R23을 [비즈니스 규칙](../requirements/business-rules.md)과 [MVP 범위](../requirements/mvp.md)에 맞춰 구현하는 제안이다. 한 서버가 스터디마다 하나의 열린 회차를 관리한다. 세 플랫폼은 같은 화면과 API를 사용한다.
 
 | 설계 문서 | 구현 시 확인할 내용 |
 | --- | --- |
@@ -51,18 +51,24 @@ flowchart LR
 
 ## API 경계
 
-`/api/v1` 아래 HTTPS JSON을 기본으로 한다. 표에서 중괄호는 경로의 선택지다. 주체와 시각은 서버에서 결정한다. 목록은 cursor와 limit으로 페이지를 나눈다.
+`/api/v1` 아래 HTTPS JSON을 기본으로 한다. 표에서 중괄호는 경로의 선택지다. 주체와 시각은 서버에서 결정한다. 인증 후에는 세션의 member.study_id가 현재 스터디를 결정한다. GET study와 PUT study도 이 범위에 한정한다. 목록은 cursor와 limit으로 페이지를 나눈다.
 
 | 화면 | 메서드와 상대 경로 | 입력 → 결과 |
 | --- | --- | --- |
+| S7 | POST studies | 요청 UUID·새 스터디 설정·새 운영자 닉네임 → 새 스터디 ID, 첫 회차, 새 운영자 개인 링크. 현재 세션 유지 |
+| S1 | POST links/preview | 초대 또는 개인 비밀 → 유효 여부와 현재 세션과의 일치 여부. 세션 변경 없음 |
 | S1 | POST join, sessions | 초대 비밀·닉네임 또는 개인 비밀 → 세션과 내 정보, 가입 때만 개인 링크 |
 | S4, S7, S8 | GET members, PATCH me, POST me/{rest,leave}, POST members/:id/{expel,reissue}, POST study/invite | 닉네임, 양 끝 날짜 또는 대상 → 상태 또는 새 링크 |
-| S2, S7 | GET study, PUT study, GET meetings/current | 기본 설정과 의무 규칙 → 저장된 설정(최초 일정은 초기화 CLI에서만 생성), 현황에는 마감 당시 수와 현재 수 포함 |
+| S2, S7 | GET study, PUT study, GET meetings/current | 기본 설정과 의무 규칙 → 저장된 설정, 현황에는 마감 당시 수와 현재 수 포함 |
 | S2, S3 | PUT meetings/:id/response, POST meetings/:id/decision | 예정 여부 또는 진행·변경·이월과 새 시각 → 갱신 현황 |
 | S3 | PUT meetings/:id/signup, POST meetings/:id/materials, GET materials/:id | 선택 제목, multipart 파일 또는 URL → 신청, 자료 ID, 인증 다운로드 또는 링크 |
 | S3 | PUT meetings/:id/records/:member, POST meetings/:id/close | 실제 출석·발표 중 지정 필드만 설정 또는 종료 → 평가와 다음 일정 |
 | S4, S5 | GET members/:id/history, stats, meetings, meetings/:id, talks | 기간 또는 검색어 → 이력, 집계, 달력, 상세, 발표 목록 |
 | S6 | GET posts, posts/:id, POST posts, PATCH 및 DELETE posts/:id | 본문과 선택 부모 ID → 공지 또는 댓글 |
 | S8 | GET inbox, GET 및 PUT preferences, PUT devices/current, DELETE sessions/current | 종류별 on/off, 앱 토큰 → 알림, 설정, 기기 등록, 로그아웃 |
+
+S2~S8 화면은 조회 당시의 member.id를 변경 요청의 `If-Member` 헤더에 보낸다. 서버는 세션의 구성원과 다르면 409로 거절한다. 다른 탭에서 접속을 전환한 뒤 이전 화면의 설정이 새 스터디에 저장되는 것을 막는다.
+
+스터디 생성 시 클라이언트가 요청 UUID를 보내고 서버는 study.create_key에 고유하게 저장한다. 응답을 잃으면 같은 키로만 재시도한다. 이미 저장된 키는 409로 응답하고 개인 링크를 다시 노출하지 않는다. 이 경우 [호스트 관리자의 복구 절차](operations.md)를 안내한다.
 
 생성은 201, 조회·갱신은 200, 본문 없는 성공은 204로 응답한다. 변경 가능한 자원에는 version을 제공하고 수정 시 If-Match로 비교한다. 일정에 종속된 쓰기는 회차 버전도 확인한다. 충돌은 409로 최신 내용을 다시 보여 주고 사용자 확인 후 재요청한다. 통신 단절 시 GET으로 결과를 확인하며, 가입 응답 유실은 운영자가 대상 확인 후 재발급으로 복구한다. 자료·글 생성은 클라이언트 UUID를 PK로 보내 같은 작성자와 같은 내용의 재시도만 기존 결과를 돌려준다.
