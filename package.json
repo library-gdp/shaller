@@ -2,8 +2,13 @@
   "name": "shaller",
   "private": true,
   "type": "module",
-  "engines": { "node": "24.x" },
-  "workspaces": ["apps/*", "packages/*"],
+  "engines": {
+    "node": "24.x"
+  },
+  "workspaces": [
+    "apps/*",
+    "packages/*"
+  ],
   "scripts": {
     "build": "npm run build -w apps/web",
     "start": "npm start -w apps/web",
@@ -20,5 +25,9 @@
     "@types/react": "^19",
     "@types/react-dom": "^19",
     "typescript": "^5.9"
+  },
+  "dependencies": {
+    "@fontsource-variable/noto-sans-kr": "^5.3.2",
+    "lucide-react": "^1.96.0"
   }
 }

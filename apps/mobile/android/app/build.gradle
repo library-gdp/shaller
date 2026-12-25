@@ -1,0 +1,71 @@
+apply plugin: 'com.android.application'
+
+def origin = System.getenv('APP_ORIGIN') ?: 'https://study.invalid'
+def uri = new URI(origin)
+if (!uri.host || origin != "https://${uri.host}" || uri.host != uri.host.toLowerCase()) {
+    throw new GradleException('APP_ORIGIN must be https://host without port or path')
+}
+def firebaseConfig = System.getenv('GOOGLE_SERVICES_JSON')
+def signingKey = System.getenv('KEYSTORE')
+
+android {
+    namespace = 'app.shaller.mobile'
+    compileSdk = rootProject.ext.compileSdkVersion
+    buildFeatures { buildConfig = true }
+    testOptions.unitTests.includeAndroidResources = true
+
+    defaultConfig {
+        applicationId 'app.shaller.mobile'
+        minSdkVersion rootProject.ext.minSdkVersion
+        targetSdkVersion rootProject.ext.targetSdkVersion
+        versionCode = (project.findProperty('versionCode') ?: '1').toInteger()
+        versionName = (project.findProperty('versionName') ?: '0.0.0')
+        manifestPlaceholders = [appHost: uri.host]
+        buildConfigField 'String', 'ORIGIN', '"' + origin + '"'
+
+        if (firebaseConfig) {
+            def config = new groovy.json.JsonSlurper().parse(file(firebaseConfig))
+            def client = config.client.find { it.client_info.android_client_info.package_name == 'app.shaller.mobile' }
+            if (!client) throw new GradleException('Missing app.shaller.mobile Firebase client')
+            resValue 'string', 'google_app_id', client.client_info.mobilesdk_app_id
+            resValue 'string', 'google_api_key', client.api_key.first().current_key
+            resValue 'string', 'gcm_defaultSenderId', config.project_info.project_number
+            resValue 'string', 'project_id', config.project_info.project_id
+        }
+    }
+    signingConfigs {
+        if (signingKey) {
+            release {
+                storeFile file(signingKey)
+                storePassword System.getenv('STORE_PASSWORD')
+                keyAlias System.getenv('KEY_ALIAS')
+                keyPassword System.getenv('KEY_PASSWORD')
+            }
+        }
+    }
+    buildTypes {
+        release {
+            if (signingKey) signingConfig signingConfigs.release
+        }
+    }
+}
+
+tasks.matching { it.name == 'preReleaseBuild' }.configureEach {
+    doFirst {
+        if (!System.getenv('APP_ORIGIN')) throw new GradleException('Set APP_ORIGIN before release')
+        if (!signingKey) throw new GradleException('Set KEYSTORE and signing credentials before release')
+    }
+}
+
+dependencies {
+    implementation "androidx.appcompat:appcompat:$androidxAppCompatVersion"
+    implementation "androidx.coordinatorlayout:coordinatorlayout:$androidxCoordinatorLayoutVersion"
+    implementation "androidx.core:core-splashscreen:$coreSplashScreenVersion"
+    implementation project(':capacitor-android')
+    implementation project(':capacitor-cordova-android-plugins')
+    implementation 'com.google.firebase:firebase-messaging:25.0.1'
+    testImplementation "junit:junit:$junitVersion"
+    testImplementation 'org.robolectric:robolectric:4.16.1'
+}
+
+apply from: 'capacitor.build.gradle'
