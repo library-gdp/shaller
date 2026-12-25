@@ -1,0 +1,16 @@
+<resources>
+    <string name="app_name">Trail Counter</string>
+    <string name="route">Pine Ridge</string>
+    <string name="label">TRAIL COUNTER</string>
+    <string name="progress">Checkpoint %1$d of %2$d</string>
+    <string name="next">Mark checkpoint</string>
+    <string name="restart">Start again</string>
+    <string name="finished">Trail complete!</string>
+
+    <style name="AppTheme" parent="android:style/Theme.Material.Light.NoActionBar">
+        <item name="android:windowBackground">#FFF9EC</item>
+        <item name="android:statusBarColor">#123F3B</item>
+        <item name="android:navigationBarColor">#123F3B</item>
+        <item name="android:colorAccent">#137469</item>
+    </style>
+</resources>
