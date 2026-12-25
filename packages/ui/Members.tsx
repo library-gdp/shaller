@@ -32,7 +32,6 @@ export default function Members(props: ScreenProps) {
   const detail = useRef<HTMLElement>(null)
   const [confirm, setConfirm] = useState<'expel' | 'reissue'>()
   const [link, setLink] = useState('')
-  const [copied, setCopied] = useState(false)
   const load = useCallback(async () => {
     const [active, stats] = await Promise.all([allPages<Active>(api, 'members'), allPages<Stats>(api, 'stats')])
     return { active: new Map(active.map(person => [person.id, person])), stats }
@@ -46,7 +45,6 @@ export default function Members(props: ScreenProps) {
   function select(member: number) {
     setConfirm(undefined)
     setLink('')
-    setCopied(false)
     setSelected(member)
     requestAnimationFrame(() => detail.current?.focus())
   }
@@ -86,12 +84,8 @@ export default function Members(props: ScreenProps) {
             {link ? <>
               <p>{target.id === me.id ? '새 링크를 보관한 뒤 이 링크로 다시 접속해 주세요.' :
                 person.nickname + '님의 계정으로 접속할 수 있는 링크예요. 본인에게만 전달해 주세요.'}</p>
-              <input readOnly aria-label="새 개인 링크" value={link} onFocus={event => event.target.select()}/>
-              <button disabled={busy} onClick={() => run(async () => {
-                await api.copy(link)
-                setCopied(true)
-              })}>{copied ? '복사 완료' : '개인 링크 복사'}</button>
-              <button disabled={busy} onClick={() => { setLink(''); setCopied(false); void reload() }}>닫기</button>
+              <PersonalLink api={api} link={link}/>
+              <button disabled={busy} onClick={() => { setLink(''); void reload() }}>닫기</button>
             </> : confirm ? <>
               <strong>{person.nickname}님{confirm === 'expel' ? '을 추방' : '의 개인 링크를 재발급'}할까요?</strong>
               <p>{confirm === 'expel' ? '기존 활동 기록은 유지됩니다.' : target.id === me.id
@@ -119,4 +113,23 @@ export default function Members(props: ScreenProps) {
       </section>
     </div>}
   </div>
+}
+
+// 본인 링크 재발급 직후에는 기존 세션이 만료되어 복사 실패 시 서버를 재조회하면 링크를 잃는다.
+function PersonalLink({ api, link }: { api: ScreenProps['api']; link: string }) {
+  const [status, setStatus] = useState<'idle' | 'copying' | 'copied' | 'failed'>('idle')
+  async function copy() {
+    setStatus('copying')
+    try {
+      await api.copy(link)
+      setStatus('copied')
+    } catch {
+      setStatus('failed')
+    }
+  }
+  return <>
+    <input readOnly aria-label="새 개인 링크" value={link} onFocus={event => event.target.select()}/>
+    <button disabled={status === 'copying'} onClick={copy}>{status === 'copied' ? '복사 완료' : '개인 링크 복사'}</button>
+    {status === 'failed' && <p role="alert">자동 복사에 실패했어요. 위 링크를 선택해 직접 복사해 주세요.</p>}
+  </>
 }
