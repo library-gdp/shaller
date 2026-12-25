@@ -1,0 +1,10 @@
+.git
+mw
+runs
+**/node_modules
+**/.next
+**/.env*
+**/*.pem
+**/*.key
+**/*.tsbuildinfo
+apps/mobile/android

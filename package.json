@@ -1,0 +1,22 @@
+{
+  "name": "shaller",
+  "private": true,
+  "type": "module",
+  "engines": { "node": "24.x" },
+  "workspaces": ["apps/*", "packages/*"],
+  "scripts": {
+    "build": "npm run build -w apps/web",
+    "start": "npm start -w apps/web",
+    "test": "node --test tests/*.test.*",
+    "typecheck": "tsc --noEmit",
+    "migrate": "node apps/web/src/server/db/migrate.ts"
+  },
+  "devDependencies": {
+    "@electric-sql/pglite": "^0.6.4",
+    "@types/node": "^24",
+    "@types/pg": "^8.23.1",
+    "@types/react": "^19",
+    "@types/react-dom": "^19",
+    "typescript": "^5.9"
+  }
+}
