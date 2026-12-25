@@ -1,17 +1,7 @@
-export type Schedule = {
-  name: string;
-  weekday: number;
-  start_min: number;
-  end_min: number;
-  lead_min: number;
-  minimum: number;
-  enabled: boolean;
-  n: number;
-  m: number;
-};
-export type Study = Schedule & { id: number; admin_id: number; zone: string; version: number; rule_epoch: number };
-export type Member = { id: number; nickname: string; study_id: number; version: number; status: 'active' | 'expelled' | 'left' };
-export type Account = { study: Study; me: Member; admin: boolean };
+import type { Account } from '../contracts/responses.ts';
+
+export type { Account, Member, Schedule, Study } from '../contracts/responses.ts';
+
 export type Api = {
   get<T>(path: string): Promise<T>;
   send<T>(method: string, path: string, body?: object | FormData, version?: number, onProgress?: (percent: number) => void): Promise<T>;
