@@ -1,0 +1,16 @@
+{
+  "name": "@shaller/web",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "next build --webpack",
+    "start": "node server.mjs"
+  },
+  "dependencies": {
+    "@js-temporal/polyfill": "^0.5.1",
+    "next": "^16.5.3",
+    "pg": "^8",
+    "react": "^19",
+    "react-dom": "^19"
+  }
+}

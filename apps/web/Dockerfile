@@ -1,0 +1,17 @@
+FROM node:24.20.0-bookworm-slim AS build
+WORKDIR /app
+ENV NEXT_TELEMETRY_DISABLED=1
+COPY . .
+RUN npm ci && npm run build && npm prune --omit=dev
+
+FROM node:24.20.0-bookworm-slim
+WORKDIR /app
+ARG APP_VERSION
+LABEL org.opencontainers.image.version=$APP_VERSION
+ENV NODE_ENV=production NEXT_TELEMETRY_DISABLED=1
+COPY --from=build /app/package.json ./
+COPY --from=build /app/node_modules ./node_modules
+COPY --from=build --chown=node:node /app/apps/web ./apps/web
+USER node
+EXPOSE 443
+CMD ["node", "apps/web/server.mjs"]
