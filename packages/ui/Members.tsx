@@ -94,11 +94,11 @@ export default function Members(props: ScreenProps) {
                 <button disabled={busy} onClick={() => setConfirm(undefined)}>취소</button>
                 <button className="danger" disabled={busy || failed} onClick={() => run(async () => {
                   setConfirm(undefined)
+                  if (confirm === 'reissue' && target.id === me.id) return props.onSelfReissue(target.version)
                   const result = await api.send<{personal_link: string}>('POST',
                     'members/' + target.id + '/' + confirm, {}, target.version)
                   if (confirm === 'expel') return load()
-                  if (target.id === me.id) props.onSelfReissue(result.personal_link)
-                  else setLink(result.personal_link)
+                  setLink(result.personal_link)
                 })}>{confirm === 'expel' ? '추방 확정' : '재발급 확정'}</button>
               </div>
             </> : <div className="row">

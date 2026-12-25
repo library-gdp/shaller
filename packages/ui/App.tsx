@@ -17,7 +17,7 @@ const tabs = [
   ['board', '게시판', Megaphone], ['more', '더보기', CircleEllipsis],
 ] as const;
 type Page = ScreenProps['page'] | 'board' | 'more' | 'settings' | 'inbox';
-type Entry = { api: Api; reissued?: string; account?: Account; link?: ReturnType<typeof accessLink>; error?: string };
+type Entry = { api: Api; reissuing?: boolean; reissued?: string; account?: Account; link?: ReturnType<typeof accessLink>; error?: string };
 
 function Brand() {
   return <div className="brand"><span aria-hidden="true"><i/><i/><i/></span>Shaller</div>;
@@ -32,7 +32,7 @@ function Access({ entry, enter, platform }: { entry?: Entry; enter: (url?: strin
   const current = entry?.account;
   return <main className="access"><section className="panel stack">
     <Brand/>
-    {!entry ? <p role="status">접속 확인 중…</p> : entry.reissued ? <>
+    {!entry ? <p role="status">접속 확인 중…</p> : entry.reissuing ? <p role="status">개인 링크 재발급 중…</p> : entry.reissued ? <>
       <h1>새 개인 링크를 보관하세요</h1>
       <p>모든 기기에서 로그아웃됐어요. 이 링크는 본인만 보관하고 다시 접속할 때 사용하세요.</p>
       <PersonalLink api={entry.api} link={entry.reissued}/>
@@ -130,10 +130,18 @@ export default function App({ platform }: { platform?: Platform }) {
   if (!entry?.account || entry.link || entry.error) {
     return <Access key={epoch.current} entry={entry} enter={enter} platform={platform}/>;
   }
-  function onSelfReissue(reissued: string) {
-    // 만료된 세션의 응답을 무시하고 연결 복구 시에도 보관 화면을 유지한다.
-    epoch.current++;
-    setEntry({ api: client(platform), reissued });
+  async function onSelfReissue(version: number) {
+    // 기존 세션의 401 응답이 재발급 결과를 지우지 않도록 요청 전에 작업 화면을 분리한다.
+    const request = ++epoch.current;
+    const active = () => request === epoch.current;
+    const isolated = client(platform, member, active);
+    setEntry({ api: isolated, reissuing: true });
+    try {
+      const result = await isolated.send<{ personal_link: string }>('POST', 'members/' + member + '/reissue', {}, version);
+      if (active()) setEntry({ api: isolated, reissued: result.personal_link });
+    } catch (error) {
+      if (active()) setEntry({ api: isolated, error: message(error) });
+    }
   }
   return <Workspace onSelfReissue={onSelfReissue} key={epoch.current} initial={entry.account} api={api} enter={enter}
     platform={platform} device={device} push={push} clearPush={() => setPush(undefined)}/>;
