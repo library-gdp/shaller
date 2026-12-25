@@ -37,7 +37,7 @@ export default function Meeting(props: ScreenProps) {
       <div className="stack">
         <Schedule {...shared}/>
         {open && <Response {...shared}/>}
-        {open && props.admin && <Decision key={round.revision} {...shared}/>}
+        {open && props.admin && <Decision {...shared}/>}
         {!current && <Records {...shared}/>}
       </div>
       <div className="stack">
@@ -102,19 +102,28 @@ function Response({ round, api, me, run }: RoundProps) {
 
 function Decision({ round, api, study: { zone }, run }: RoundProps) {
   const required = round.decision === 'required'
-  const [editing, setEditing] = useState(false)
+  const [draft, setDraft] = useState<{ start: string; end: string }>()
   const [error, setError] = useState(false)
-  const decide = (body: object) => run(() =>
-    api.send<Detail>('POST', 'meetings/' + round.id + '/decision', body, round.version))
-  return <details className="panel" open={required || undefined}>
+  const decide = (body: { kind: string }) => run(async () => {
+    const result = await api.send<Detail>('POST', 'meetings/' + round.id + '/decision', body, round.version)
+    if (body.kind === 'change' || body.kind === 'carry') {
+      setDraft(undefined)
+      setError(false)
+    }
+    return result
+  })
+  return <details className="panel" open={required || !!draft || undefined}>
     <summary><CalendarClock size={18}/> {required ? '운영자 결정 필요' : '일정 조정'}</summary>
     <div className="stack">
       {required && <>
         <p>마감 당시 인원이 부족했습니다. 종료하기 전에 진행 방법을 선택해 주세요.</p>
         <button className="primary" onClick={() => decide({ kind: 'proceed' })}>정상 진행</button>
       </>}
-      <button aria-expanded={editing} onClick={() => setEditing(!editing)}>날짜와 시간 변경</button>
-      {editing && <form className="stack" onSubmit={event => {
+      <button aria-expanded={!!draft} onClick={() => {
+        setError(false)
+        setDraft(draft ? undefined : { start: localInput(round.starts, zone), end: localInput(round.ends, zone) })
+      }}>날짜와 시간 변경</button>
+      {draft && <form className="stack" onSubmit={event => {
         event.preventDefault()
         const fields = new FormData(event.currentTarget)
         try {
@@ -124,8 +133,8 @@ function Decision({ round, api, study: { zone }, run }: RoundProps) {
         } catch { setError(true) }
       }}>
         <small>{zone} 기준 · 기존 응답 유지</small>
-        <label>시작<input type="datetime-local" name="start" defaultValue={localInput(round.starts, zone)} required/></label>
-        <label>종료<input type="datetime-local" name="end" defaultValue={localInput(round.ends, zone)} required/></label>
+        <label>시작<input type="datetime-local" name="start" defaultValue={draft.start} required/></label>
+        <label>종료<input type="datetime-local" name="end" defaultValue={draft.end} required/></label>
         {error && <small role="alert">시작과 종료 순서, 서머타임 전환 시각을 확인해 주세요.</small>}
         <button className="primary">새 일정 저장</button>
       </form>}
