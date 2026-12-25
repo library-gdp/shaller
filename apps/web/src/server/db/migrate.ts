@@ -9,13 +9,13 @@ export async function migrate(source = pool) {
 
   await transaction(async client => {
     await client.query("SELECT pg_advisory_xact_lock(hashtext('shaller:migrate'))");
-    await client.query('CREATE TABLE IF NOT EXISTS schema_migration (name text PRIMARY KEY)');
-    const { rows } = await client.query<{ name: string }>('SELECT name FROM schema_migration ORDER BY name');
+    await client.query('CREATE TABLE IF NOT EXISTS schema_migrations (name text PRIMARY KEY)');
+    const { rows } = await client.query<{ name: string }>('SELECT name FROM schema_migrations ORDER BY name');
     if (rows.some(({ name }, i) => name !== files[i])) throw new Error('Migration history mismatch');
 
     for (const name of files.slice(rows.length)) {
       await client.query(await readFile(new URL(name, directory), 'utf8'));
-      await client.query('INSERT INTO schema_migration(name) VALUES ($1)', [name]);
+      await client.query('INSERT INTO schema_migrations(name) VALUES ($1)', [name]);
     }
   }, source);
 }

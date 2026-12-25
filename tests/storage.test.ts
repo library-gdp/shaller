@@ -28,8 +28,17 @@ test('PostgreSQL study boundaries and atomic migrations', async t => {
       };
     },
   } as unknown as Pool;
+  // A collision near the end of the script must roll back earlier DDL and history.
+  await db.query('CREATE TABLE delivery (id integer)');
+  await assert.rejects(migrate(pool), { code: '42P07' });
+  assert.deepEqual((await db.query(
+    "SELECT to_regclass('study') AS study, to_regclass('schema_migrations') AS history",
+  )).rows, [{ study: null, history: null }]);
+  await db.query('DROP TABLE delivery');
   await migrate(pool);
   await migrate(pool);
+  assert.deepEqual((await db.query('SELECT name FROM schema_migrations')).rows,
+    [{ name: '001_initial.sql' }]);
   assert.equal(leased, false);
   const study = (id: number, admin: number) => `
     INSERT INTO study (id,admin_id,create_key,name,zone,weekday,start_min,end_min,lead_min,minimum,enabled,n,m)
