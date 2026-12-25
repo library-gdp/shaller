@@ -1,0 +1,97 @@
+import { useCallback, useState } from 'react'
+import { Temporal } from '@js-temporal/polyfill'
+import { ChevronLeft, ChevronRight, Search } from 'lucide-react'
+import type { ScreenProps } from './types.ts'
+import { allPages, displayDate, local, monthRange, type Round, type Talk } from './rounds.ts'
+import { useActivityData } from './ActivityData.tsx'
+import { useList } from './Common.tsx'
+import type { Page } from '../contracts/common.ts'
+
+export function TalkList({ api, path, study, go, history }: ScreenProps & { path: string; history?: boolean }) {
+  const list = useList(useCallback(async (cursor: number) => {
+    const page = await api.get<Page<Talk>>(path + (path.includes('?') ? '&' : '?') + 'cursor=' + cursor)
+    return { ...page, items: page.items.map(item => ({ ...item, id: item.meeting_id + '/' + item.member_id })) }
+  }, [api, path]))
+  return <>
+    {list.empty && <p className="muted">{history ? '출석과 발표 이력이 없어요.' : '검색 결과가 없어요.'}</p>}
+    {list.items.map(item => <button className="ac-result" key={item.id} onClick={() => go('meeting', item.meeting_id)}>
+      <span>
+        <small>{item.round_no}회차 · {item.closed_at === null ? '현재' : '종료'} · {displayDate(item.starts, study.zone)}</small>
+        <strong>{history
+          ? [item.attended && '출석', item.presented && '발표'].filter(Boolean).join(' · ')
+          : item.title || '무제'}</strong>
+        {!history ? item.nickname : (item.signed_up || item.presented) && (item.title || '무제')}
+      </span><ChevronRight size={18}/>
+    </button>)}
+    {list.tail}
+  </>
+}
+
+export default function History(props: ScreenProps) {
+  const { study } = props
+  const today = Temporal.Now.plainDateISO(study.zone)
+  const [month, setMonth] = useState(today.toPlainYearMonth())
+  const [query, setQuery] = useState('')
+  const [draft, setDraft] = useState('')
+  const range = monthRange(month)
+  function move(months: number) {
+    setMonth(month.add({ months }))
+  }
+  return <div className="stack">
+    <h1>기록</h1>
+    <div className="split ac-history">
+      <section className="panel stack">
+        <div className="row ac-between">
+          <button aria-label="이전 달" onClick={() => move(-1)}><ChevronLeft size={18}/></button>
+          <h2>{month.year}년 {month.month}월</h2>
+          <button aria-label="다음 달" onClick={() => move(1)}><ChevronRight size={18}/></button>
+        </div>
+        <Month key={range.path} {...props} {...range} month={month} today={today}/>
+      </section>
+      <section className="panel stack">
+        <h2>전체 발표 검색</h2>
+        <form className="stack" onSubmit={event => { event.preventDefault(); setQuery(draft.trim()) }}>
+          <label>제목 또는 발표자<input type="search" maxLength={512} value={draft}
+            onChange={event => { setDraft(event.target.value); if (!event.target.value.trim()) setQuery('') }}/></label>
+          <button className="primary" disabled={!draft.trim()}><Search size={17}/> 검색</button>
+        </form>
+        {query && <>
+          <h3>‘{query}’ 검색 결과</h3>
+          <TalkList key={query} {...props} path={'talks?q=' + encodeURIComponent(query)}/>
+        </>}
+      </section>
+    </div>
+  </div>
+}
+
+function Month({ month, today, path, offset, api, go, study }: ScreenProps & {
+  month: Temporal.PlainYearMonth; today: Temporal.PlainDate; path: string; offset: number
+}) {
+  const { data, feedback, failed } = useActivityData(useCallback(() => allPages<Round>(api, path), [api, path]))
+  return <>
+    {feedback}
+    {!failed && data && <>
+      <div className="ac-calendar">
+        {[...'일월화수목금토'].map(day => <small key={day}>{day}</small>)}
+        {Array.from({ length: month.daysInMonth }, (_, i) => {
+          const day = i + 1
+          const rounds = data.filter(r => local(r.starts, study.zone).day === day)
+          const style = { gridColumnStart: i ? undefined : offset + 1 }
+          const current = today.equals(month.toPlainDate({ day })) ? 'date' : undefined
+          return rounds.length ? <div key={day} style={style}>
+            {rounds.map(r => <button key={r.id} aria-current={current}
+              aria-label={day + '일 ' + r.round_no + '회차 ' + (r.closed_at === null ? '현재' : '종료')}
+              className={r.closed_at === null ? 'primary' : ''} onClick={() => go('meeting', r.id)}>
+              {day}<small>{r.closed_at === null ? '현재' : '종료'}</small>
+            </button>)}
+          </div> : <span key={day} style={style} aria-current={current}>{day}</span>
+        })}
+      </div>
+      {!data.length && <p className="muted">이달에 등록된 회차가 없어요.</p>}
+      {data.map(r => <button className="ac-result" key={r.id} onClick={() => go('meeting', r.id)}>
+        <span><strong>{r.round_no}회차 · {r.closed_at === null ? '현재' : '종료'}</strong>
+          {displayDate(r.starts, study.zone)}</span><ChevronRight size={18}/>
+      </button>)}
+    </>}
+  </>
+}
