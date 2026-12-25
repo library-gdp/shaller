@@ -5,7 +5,7 @@ import { localDate } from '../domain/meeting.ts';
 import { fail, match, validate, type Context, type Result, type Study } from './context.ts';
 import { digest, link, member, memberFields, reissue, secret, studyFields } from './credentials.ts';
 import { insertMeeting } from './meetings.ts';
-import { reconcile } from './social.ts';
+import { notificationConditions, reconcile } from './social.ts';
 
 type Settings = Omit<Study, 'id' | 'admin_id' | 'version' | 'rule_epoch' | 'zone'>;
 type Creation = Settings & { nickname: string; zone: string; create_key: string };
@@ -43,12 +43,13 @@ async function updateStudy(ctx: Context) {
   match(ctx, study.version);
   const data = settings(ctx.body, false);
   const { rule_epoch } = updateRule(study, data);
+  const before = rule_epoch !== study.rule_epoch ? await notificationConditions(db, study, now) : null;
   const { rows: [updated] } = await db.query<Study>(`
     UPDATE study SET name=$2,weekday=$3,start_min=$4,end_min=$5,lead_min=$6,minimum=$7,enabled=$8,
       n=$9,m=$10,rule_epoch=$11 WHERE id=$1 RETURNING ` + studyFields,
   [study.id, data.name, data.weekday, data.start_min, data.end_min, data.lead_min, data.minimum,
     data.enabled, data.n, data.m, rule_epoch]);
-  if (rule_epoch !== study.rule_epoch) await reconcile(db, updated, now, 'study:' + updated.id + ':' + updated.version);
+  if (before) await reconcile(db, updated, now, 'study:' + updated.id + ':' + updated.version, before);
   return updated;
 }
 

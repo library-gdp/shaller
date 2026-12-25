@@ -88,6 +88,29 @@ test('study isolation, session lifecycle and atomic account commands', { skip: !
   await api(409, 'PATCH me', guest, { nickname: 'stale' }, 1);
   assert.equal((await api(200, 'PUT study', admin, { ...settings, m: 3 }, 3)).rule_epoch, 2);
 
+  await t.test('rule changes preserve suppression of historical warnings and allow new previews', async () => {
+    for (const kind of ['warning', 'preview']) {
+      await api(200, 'PUT preferences', guest, { kind, enabled: false }, 1);
+    }
+    const strict = { ...settings, n: 1, m: 1 };
+    await api(200, 'PUT study', admin, strict, 4);
+    const current = await api(200, 'GET meetings/current', guest);
+    const path = 'meetings/' + current.id;
+    const proceed = await api(200, 'POST ' + path + '/decision', admin, { kind: 'proceed' }, current.version);
+    const record = await api(200, 'PUT ' + path + '/records/' + guest.me.id, guest, { attended: true }, proceed.version);
+    const { closed } = await api(200, 'POST ' + path + '/close', admin, {}, record.version);
+    for (const kind of ['warning', 'preview']) {
+      await api(200, 'PUT preferences', guest, { kind, enabled: true }, 2);
+    }
+    await api(200, 'PUT ' + path + '/records/' + admin.me.id, admin, { attended: true }, closed.version);
+    assert.deepEqual((await api(200, 'GET inbox', guest)).items, []);
+    await api(200, 'PUT study', admin, settings, 5);
+    assert.deepEqual((await api(200, 'GET inbox', guest)).items, []);
+    await api(200, 'PUT study', admin, strict, 6);
+    const inbox = await api(200, 'GET inbox', guest);
+    assert.deepEqual(inbox.items.map((event: { kind: string }) => event.kind), ['preview']);
+  });
+
   const second = input();
   await pool.query('ALTER TABLE meeting ADD CONSTRAINT inject_failure CHECK (study_id=1)');
   await api(500, 'POST studies', admin, second);
