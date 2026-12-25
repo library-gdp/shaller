@@ -1,0 +1,31 @@
+* { box-sizing:border-box }
+html { scroll-padding-top:80px }
+body { margin:0;color:#203345;background:#f7f9fb;font:16px/1.8 system-ui,sans-serif;word-break:keep-all;overflow-wrap:anywhere }
+header { position:sticky;top:0;background:#123446;display:flex;justify-content:space-between;padding:14px 5%;z-index:2 }
+header a { color:white;text-decoration:none;font-weight:650 }
+a { color:#026e70;text-underline-offset:4px }
+a:hover { text-decoration:underline }
+.layout,.home { max-width:1360px;margin:32px auto;display:grid;grid-template-columns:260px minmax(0,1fr);padding:0 3%;gap:3% }
+.home { display:block;max-width:850px }
+nav { position:sticky;top:84px;max-height:calc(100vh - 100px);overflow:auto;align-self:start;font-size:14px }
+nav h2,.home h2 { color:#526678;font-size:14px;margin:20px 10px 6px }
+nav a,.home a,details a { display:block;padding:7px 10px;text-decoration:none;border-radius:6px }
+small { margin-right:14px;color:#58737b;font-variant-numeric:tabular-nums }
+[aria-current],nav a:hover,.home a:hover { background:#daf2ed;font-weight:650 }
+main { min-width:0;background:white;border:1px solid #dee6eb;border-radius:14px;padding:clamp(18px,4vw,58px) }
+h1,h2,h3 { line-height:1.4;letter-spacing:-.03em }
+h1 { margin:0 0 24px;font-size:clamp(26px,4vw,36px) }
+main h2 { margin-top:2em;border-top:1px solid #dae4ea;padding-top:24px }
+h3 { margin-top:2em;color:#146060 }
+details,blockquote { background:#f0f7f7;padding:12px 18px;border-radius:8px;margin:18px 0 }
+summary { cursor:pointer;color:#006865;font-weight:600 }
+code { background:#edf2f6;padding:2px 4px;border-radius:4px }
+pre,.scroll { overflow:auto }
+table { border-collapse:collapse;width:100%;font-size:15px;line-height:1.65 }
+td,th { padding:11px;border:1px solid #dce5eb;text-align:left;vertical-align:top;min-width:6em }
+th { background:#e4eff1 }
+tr:nth-child(even) { background:#f8fafb }
+figure { margin:24px 0 }
+img { display:block;width:100%;margin:auto }
+@media(max-width:900px) { .layout { display:block;margin:16px auto } nav { display:none } ul,ol { padding-left:22px } }
+@media print { nav,header,details { display:none } .layout,main { display:block;padding:0;border:none } }

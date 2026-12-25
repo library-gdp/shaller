@@ -1,0 +1,169 @@
+<!doctype html>
+<html lang="ko"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>유스케이스별 흐름 · Shaller</title><link rel="stylesheet" href="../style.css">
+<body><header><a href="../index.html">Shaller　/　문서 홈</a><a href="#top">맨 위로 ↑</a></header>
+<div id="top" class="layout"><nav><h2>요구사항</h2><a  href="../requirements/requirements.html"><small>01</small>스터디 관리 요구사항 정의서</a><a  href="../requirements/business-rules.html"><small>02</small>스터디 비즈니스 규칙 정의서</a><a  href="../requirements/mvp.html"><small>03</small>스터디 관리 MVP 범위</a><h2>구현 설계</h2><a  href="../implementation/README.html"><small>04</small>단일 스터디 구현 설계</a><a  href="../implementation/screens.html"><small>05</small>화면 정의와 탐색</a><a  href="../implementation/data.html"><small>06</small>데이터와 도메인 모델</a><a aria-current="page" href="../implementation/flows.html"><small>07</small>유스케이스별 흐름</a><a  href="../implementation/operations.html"><small>08</small>보안과 운영 설계</a><h2>작성 가이드</h2><a  href="../AGENTS.html"><small>09</small>문서 작성 규칙</a></nav>
+<main><h1>유스케이스별 흐름</h1><details><summary>이 문서의 목차</summary><a href="#s1">R01 이용 환경</a><a href="#s2">R02 가입</a><a href="#s3">R03 기기 변경</a><a href="#s4">R04 구성원 관리</a><a href="#s5">R05 휴식</a><a href="#s6">R06 기본 설정</a><a href="#s7">R07 참석 조사</a><a href="#s8">R08 일정 조율</a><a href="#s9">R09 발표 신청</a><a href="#s10">R10 자료 공유</a><a href="#s11">R11 출석</a><a href="#s12">R12 발표 완료</a><a href="#s13">R13 회차 종료</a><a href="#s14">R14 사후 정정</a><a href="#s15">R15 발표 의무</a><a href="#s16">R16 활동 통계</a><a href="#s17">R17 이력 조회</a><a href="#s18">R18 검색과 달력</a><a href="#s19">R19 공지와 댓글</a><a href="#s20">R20 알림</a><a href="#s21">R21 화면 테마</a></details>
+<p><a href="screens.html">화면 ID</a>와 <a href="README.html">공통 API 오류</a>를 함께 사용한다. S1 이외의 서버 요청은 활성 세션과 권한 검사 실패 시 중단한다. 정책 선택지는 <a href="data.html">열린 질문</a>을 따른다.</p>
+<h2 id="s1">R01 이용 환경</h2>
+<figure><a href="../diagram6.svg"><img alt="도표 6 원본 크기로 보기" src="../diagram6.svg"></a><details><summary>Mermaid 원문</summary><pre>flowchart TD
+    A[&quot;웹 또는 앱 실행&quot;] --&gt; B{&quot;세션 유효&quot;}
+    B --&gt;|예| C[&quot;S2 동일 기능&quot;]
+    B --&gt;|아니오| D[&quot;S1 접속&quot;]
+</pre></details></figure>
+<h2 id="s2">R02 가입</h2>
+<figure><a href="../diagram7.svg"><img alt="도표 7 원본 크기로 보기" src="../diagram7.svg"></a><details><summary>Mermaid 원문</summary><pre>flowchart TD
+    A[&quot;S1 초대 열기&quot;] --&gt; B{&quot;초대와 닉네임 유효&quot;}
+    B --&gt;|예| C[&quot;가입과 기기 세션 생성&quot;] --&gt; N1[&quot;개인 링크 보관 후 S2&quot;]
+    B --&gt;|아니오| D[&quot;입력 확인 또는 초대 재요청&quot;]
+</pre></details></figure>
+<h2 id="s3">R03 기기 변경</h2>
+<figure><a href="../diagram8.svg"><img alt="도표 8 원본 크기로 보기" src="../diagram8.svg"></a><details><summary>Mermaid 원문</summary><pre>flowchart TD
+    A[&quot;S1 개인 링크 열기&quot;] --&gt; B{&quot;활성 구성원과 링크 일치&quot;}
+    B --&gt;|예| C[&quot;새 세션으로 S2 기존 기록 열람&quot;]
+    B --&gt;|아니오| D[&quot;분실 또는 무효 시 운영자가 S4에서 대상 확인&quot;] --&gt; N2[&quot;재발급 후 새 링크 전달&quot;] --&gt; N3[&quot;다시 열기&quot;]
+</pre></details></figure>
+<h2 id="s4">R04 구성원 관리</h2>
+<figure><a href="../diagram9.svg"><img alt="도표 9 원본 크기로 보기" src="../diagram9.svg"></a><details><summary>Mermaid 원문</summary><pre>flowchart TD
+    A[&quot;S8 본인 변경 또는 S4 운영자 대상 선택&quot;] --&gt; B{&quot;주체와 대상 권한 유효&quot;}
+    B --&gt;|예| C[&quot;변경 유형 선택&quot;]
+    B --&gt;|아니오| D[&quot;거절&quot;]
+    C --&gt; E{&quot;닉네임 변경&quot;}
+    E --&gt;|예| F[&quot;본인 이름 저장&quot;]
+    E --&gt;|아니오| G[&quot;탈퇴 또는 추방 확인 후 접근 회수&quot;]
+</pre></details></figure>
+<h2 id="s5">R05 휴식</h2>
+<figure><a href="../diagram10.svg"><img alt="도표 10 원본 크기로 보기" src="../diagram10.svg"></a><details><summary>Mermaid 원문</summary><pre>flowchart TD
+    A[&quot;S8 시작일과 종료일 선택&quot;] --&gt; B{&quot;본인과 기간 유효&quot;}
+    B --&gt;|예| C[&quot;즉시 저장 후 S4 기간 표시&quot;]
+    B --&gt;|아니오| D[&quot;기간 재입력&quot;]
+</pre></details></figure>
+<h2 id="s6">R06 기본 설정</h2>
+<figure><a href="../diagram11.svg"><img alt="도표 11 원본 크기로 보기" src="../diagram11.svg"></a><details><summary>Mermaid 원문</summary><pre>flowchart TD
+    A[&quot;운영자가 S7에서 기본값 입력&quot;] --&gt; B{&quot;요일과 시각 등 유효&quot;}
+    B --&gt;|예| C[&quot;저장 후 신규 정기 회차에 적용&quot;]
+    B --&gt;|아니오| D[&quot;오류 필드 수정&quot;]
+</pre></details></figure>
+<h2 id="s7">R07 참석 조사</h2>
+<figure><a href="../diagram12.svg"><img alt="도표 12 원본 크기로 보기" src="../diagram12.svg"></a><details><summary>Mermaid 원문</summary><pre>flowchart TD
+    A[&quot;S2 미응답 또는 기존 응답&quot;] --&gt; B{&quot;열린 회차와 최신 버전&quot;}
+    B --&gt;|예| C[&quot;마감 판정 보존 후 참석 또는 불참 예정 저장&quot;] --&gt; N1[&quot;현재 수 갱신&quot;]
+    B --&gt;|아니오| D[&quot;재조회&quot;]
+</pre></details></figure>
+<h2 id="s8">R08 일정 조율</h2>
+<figure><a href="../diagram13.svg"><img alt="도표 13 원본 크기로 보기" src="../diagram13.svg"></a><details><summary>Mermaid 원문</summary><pre>flowchart TD
+    A[&quot;S2 마감 당시 예정 인원 비교&quot;] --&gt; B{&quot;최소 인원 미달&quot;}
+    B --&gt;|예| C[&quot;운영자 결정 전 종료 차단&quot;]
+    B --&gt;|아니오| D[&quot;기본 일정 유지 또는 운영자 조정&quot;]
+    C --&gt; E{&quot;정상 진행&quot;}
+    E --&gt;|예| F[&quot;기존 일정 진행 확정&quot;]
+    E --&gt;|아니오| G{&quot;이월&quot;}
+    D --&gt;|조정| G
+    G --&gt;|예| H[&quot;다음 정기일로 이동 · 응답 초기화&quot;]
+    G --&gt;|아니오| I[&quot;새 날짜와 시간 검증 후 변경&quot;]
+    H --&gt; J[&quot;발표와 자료 유지 · 새 마감 적용&quot;]
+    I --&gt; J
+</pre></details></figure>
+<h2 id="s9">R09 발표 신청</h2>
+<figure><a href="../diagram14.svg"><img alt="도표 14 원본 크기로 보기" src="../diagram14.svg"></a><details><summary>Mermaid 원문</summary><pre>flowchart TD
+    A[&quot;S3 발표 자원&quot;] --&gt; B{&quot;시작 전 열린 회차&quot;}
+    B --&gt;|예| C[&quot;제목과 자료 없이도 본인 신청 저장&quot;] --&gt; N1[&quot;발표자 명단 갱신&quot;]
+    B --&gt;|아니오| D[&quot;상태 재조회&quot;]
+</pre></details></figure>
+<h2 id="s10">R10 자료 공유</h2>
+<figure><a href="../diagram15.svg"><img alt="도표 15 원본 크기로 보기" src="../diagram15.svg"></a><details><summary>Mermaid 원문</summary><pre>flowchart TD
+    A[&quot;S3 자료 선택&quot;] --&gt; B{&quot;본인 발표 전 등록 요청&quot;}
+    B --&gt;|예| C[&quot;파일 또는 URL 검증&quot;]
+    B --&gt;|아니오| D[&quot;기존 자료 읽기 권한 확인&quot;]
+    C --&gt; E{&quot;유효&quot;}
+    E --&gt;|예| F[&quot;자료 저장&quot;]
+    E --&gt;|아니오| G[&quot;입력 수정&quot;]
+    D --&gt;|허용| H[&quot;다운로드 또는 외부 열기&quot;]
+    D --&gt;|거절| I[&quot;접근 차단&quot;]
+</pre></details></figure>
+<h2 id="s11">R11 출석</h2>
+<figure><a href="../diagram16.svg"><img alt="도표 16 원본 크기로 보기" src="../diagram16.svg"></a><details><summary>Mermaid 원문</summary><pre>flowchart TD
+    A[&quot;S3 직접 체크인 또는 운영자 기록&quot;] --&gt; B{&quot;열린 회차와 대상 권한 유효&quot;}
+    B --&gt;|예| C[&quot;시간 제한 없이 실제 출석만 저장&quot;]
+    B --&gt;|아니오| D[&quot;종료 시 운영자 정정 안내&quot;]
+</pre></details></figure>
+<h2 id="s12">R12 발표 완료</h2>
+<figure><a href="../diagram17.svg"><img alt="도표 17 원본 크기로 보기" src="../diagram17.svg"></a><details><summary>Mermaid 원문</summary><pre>flowchart TD
+    A[&quot;S3 실제 발표자 또는 운영자 선택&quot;] --&gt; B{&quot;열린 회차와 대상 권한 유효&quot;}
+    B --&gt;|예| C[&quot;발표 실적만 저장&quot;]
+    B --&gt;|아니오| D[&quot;종료 시 운영자 정정 안내&quot;]
+</pre></details></figure>
+<h2 id="s13">R13 회차 종료</h2>
+<figure><a href="../diagram18.svg"><img alt="도표 18 원본 크기로 보기" src="../diagram18.svg"></a><details><summary>Mermaid 원문</summary><pre>flowchart TD
+    A[&quot;S3 운영자가 실적 확인 후 종료&quot;] --&gt; B{&quot;열린 회차이며 필수 결정 완료&quot;}
+    B --&gt;|예| C[&quot;실적 확정과 평가&quot;] --&gt; N1[&quot;다음 정기 회차 하나 생성 후 커밋&quot;] --&gt; N2[&quot;새 S2&quot;]
+    B --&gt;|아니오| D[&quot;상태 재조회와 필요 시 결정&quot;]
+</pre></details></figure>
+<h2 id="s14">R14 사후 정정</h2>
+<figure><a href="../diagram19.svg"><img alt="도표 19 원본 크기로 보기" src="../diagram19.svg"></a><details><summary>Mermaid 원문</summary><pre>flowchart TD
+    A[&quot;S3 종료 기록 선택&quot;] --&gt; B{&quot;운영자이며 버전 일치&quot;}
+    B --&gt;|예| C[&quot;누락 또는 오류 수정&quot;] --&gt; N1[&quot;해당 시점 이후 재평가와 알림 정합성 확인&quot;] --&gt; N2[&quot;S4 갱신&quot;]
+    B --&gt;|아니오| D[&quot;읽기 전용 또는 충돌 안내&quot;]
+</pre></details></figure>
+<h2 id="s15">R15 발표 의무</h2>
+<figure><a href="../diagram20.svg"><img alt="도표 20 원본 크기로 보기" src="../diagram20.svg"></a><details><summary>Mermaid 원문</summary><pre>flowchart TD
+    A[&quot;운영자가 S7에서 규칙 저장&quot;] --&gt; B{&quot;종료 시 활성이고 실제 출석&quot;}
+    B --&gt;|예| C[&quot;경고 보유 중 발표 여부 확인&quot;]
+    B --&gt;|아니오| D[&quot;이번 출석 평가 생략&quot;]
+    C --&gt; E{&quot;경고 보유 중 발표&quot;}
+    E --&gt;|예| F[&quot;경고 초기화 · 첫 출석과 발표&quot;]
+    E --&gt;|아니오| G{&quot;최근 N회가 차고 발표 M회 미만&quot;}
+    G --&gt;|예| H[&quot;경고 하나 추가&quot;]
+    G --&gt;|아니오| I[&quot;경고 유지&quot;]
+</pre></details></figure>
+<h2 id="s16">R16 활동 통계</h2>
+<figure><a href="../diagram21.svg"><img alt="도표 21 원본 크기로 보기" src="../diagram21.svg"></a><details><summary>Mermaid 원문</summary><pre>flowchart TD
+    A[&quot;S4 본인 또는 타인 선택&quot;] --&gt; B{&quot;종료 실적 존재&quot;}
+    B --&gt;|예| C[&quot;출석과 발표 합계 및 경과 일수와 경고 표시&quot;]
+    B --&gt;|아니오| D[&quot;횟수 0과 발표 없음&quot;]
+</pre></details></figure>
+<h2 id="s17">R17 이력 조회</h2>
+<figure><a href="../diagram22.svg"><img alt="도표 22 원본 크기로 보기" src="../diagram22.svg"></a><details><summary>Mermaid 원문</summary><pre>flowchart TD
+    A[&quot;S5 또는 S4 선택&quot;] --&gt; B{&quot;구성원 기준&quot;}
+    B --&gt;|예| C[&quot;출석과 발표 이력 선택&quot;]
+    B --&gt;|아니오| D[&quot;회차 선택&quot;]
+    C --&gt; E[&quot;S3 일정과 실적 및 자료&quot;]
+    D --&gt; E
+</pre></details></figure>
+<h2 id="s18">R18 검색과 달력</h2>
+<figure><a href="../diagram23.svg"><img alt="도표 23 원본 크기로 보기" src="../diagram23.svg"></a><details><summary>Mermaid 원문</summary><pre>flowchart TD
+    A[&quot;S5 기록 진입&quot;] --&gt; B{&quot;검색어 존재&quot;}
+    B --&gt;|예| C[&quot;제목 또는 발표자 닉네임 부분 일치&quot;]
+    B --&gt;|아니오| D[&quot;선택 월 과거 및 현재 회차 조회&quot;]
+    C --&gt; E{&quot;결과 있음&quot;}
+    D --&gt; E
+    E --&gt;|예| F[&quot;S3 선택&quot;]
+    E --&gt;|아니오| G[&quot;빈 상태&quot;]
+</pre></details></figure>
+<h2 id="s19">R19 공지와 댓글</h2>
+<figure><a href="../diagram24.svg"><img alt="도표 24 원본 크기로 보기" src="../diagram24.svg"></a><details><summary>Mermaid 원문</summary><pre>flowchart TD
+    A[&quot;S6 공지 또는 댓글 선택&quot;] --&gt; B{&quot;새 글 작성&quot;}
+    B --&gt;|예| C[&quot;본문과 부모 검증 후 저장&quot;]
+    B --&gt;|아니오| D[&quot;기존 글 권한 확인&quot;]
+    D --&gt; E{&quot;자기 글&quot;}
+    E --&gt;|예| F[&quot;수정 또는 삭제&quot;]
+    E --&gt;|아니오| G{&quot;운영자 삭제 요청&quot;}
+    G --&gt;|예| H[&quot;삭제&quot;]
+    G --&gt;|아니오| I[&quot;거절&quot;]
+</pre></details></figure>
+<h2 id="s20">R20 알림</h2>
+<figure><a href="../diagram25.svg"><img alt="도표 25 원본 크기로 보기" src="../diagram25.svg"></a><details><summary>Mermaid 원문</summary><pre>flowchart TD
+    A[&quot;S8 종류별 설정 저장 후 이벤트 발생&quot;] --&gt; B{&quot;해당 종류 수신 허용&quot;}
+    B --&gt;|예| C[&quot;알림함에 중복 없이 저장&quot;]
+    B --&gt;|아니오| D[&quot;발송 생략&quot;]
+    C --&gt; E{&quot;허용된 앱 기기 있음&quot;}
+    E --&gt;|예| F[&quot;푸시 전송 및 일시 실패 재시도&quot;]
+    E --&gt;|아니오| G[&quot;알림함에서 확인&quot;]
+</pre></details></figure>
+<h2 id="s21">R21 화면 테마</h2>
+<figure><a href="../diagram26.svg"><img alt="도표 26 원본 크기로 보기" src="../diagram26.svg"></a><details><summary>Mermaid 원문</summary><pre>flowchart TD
+    A[&quot;S8 테마 선택&quot;] --&gt; B{&quot;다크 선택&quot;}
+    B --&gt;|예| C[&quot;어두운 색상 적용&quot;]
+    B --&gt;|아니오| D[&quot;밝은 색상 적용&quot;]
+</pre></details></figure>
+</main></div></body></html>

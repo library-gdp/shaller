@@ -1,0 +1,111 @@
+<!doctype html>
+<html lang="ko"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>보안과 운영 설계 · Shaller</title><link rel="stylesheet" href="../style.css">
+<body><header><a href="../index.html">Shaller　/　문서 홈</a><a href="#top">맨 위로 ↑</a></header>
+<div id="top" class="layout"><nav><h2>요구사항</h2><a  href="../requirements/requirements.html"><small>01</small>스터디 관리 요구사항 정의서</a><a  href="../requirements/business-rules.html"><small>02</small>스터디 비즈니스 규칙 정의서</a><a  href="../requirements/mvp.html"><small>03</small>스터디 관리 MVP 범위</a><h2>구현 설계</h2><a  href="../implementation/README.html"><small>04</small>단일 스터디 구현 설계</a><a  href="../implementation/screens.html"><small>05</small>화면 정의와 탐색</a><a  href="../implementation/data.html"><small>06</small>데이터와 도메인 모델</a><a  href="../implementation/flows.html"><small>07</small>유스케이스별 흐름</a><a aria-current="page" href="../implementation/operations.html"><small>08</small>보안과 운영 설계</a><h2>작성 가이드</h2><a  href="../AGENTS.html"><small>09</small>문서 작성 규칙</a></nav>
+<main><h1>보안과 운영 설계</h1><details><summary>이 문서의 목차</summary><a href="#s1">HTTPS 운영</a><a href="#s2">신뢰 경계</a><a href="#s3">알림 계약</a><a href="#s4">비용과 복구</a><a href="#s5">구현 인수 시험</a></details>
+<h2 id="s1">HTTPS 운영</h2>
+<p>Next.js 서버가 443 포트에서 인증서 체인을 직접 제시한다. 인증서와 개인 키는 공개 파일 경로 밖에 두고 서버 계정에 읽기 권한만 부여한다. 갱신 후 인증서와 키의 일치를 확인하고 서비스 관리자로 서버를 재시작한 뒤 외부에서 도메인과 만료일을 확인한다. 갱신 실패와 만료 임박 시 운영자에게 알린다. 요청 IP는 소켓의 상대 주소를 사용하고 클라이언트가 보낸 전달 헤더는 신뢰하지 않는다.</p>
+<h2 id="s2">신뢰 경계</h2>
+<ul>
+<li>공개 가입은 초대 비밀이 필요하다. 초기화 CLI는 최초 운영자와 설정을 원자적으로 생성해 운영자 개인 링크를 한 번만 출력한다. 운영자는 S7에서 교체 가능한 다회용 초대를 발급한다. 초대, 개인 링크, 세션은 용도별 독립적인 32바이트 난수로 만들고 SHA-256 해시만 대조한다. 개인 링크는 재사용 가능하므로 보유자가 계정을 사용할 수 있다는 위험을 보관 화면에 알린다.</li>
+<li>HTTPS 링크의 fragment로 비밀을 넘기고 수신 즉시 주소와 방문 기록에서 제거한 뒤 POST 본문으로 교환한다. 앱은 검증된 App Links와 Universal Links만 처리한다. 외부 분석 스크립트를 배제하고 Referrer-Policy는 no-referrer로 둔다. 기존 로그인 기기는 초대 진입 시 중복 가입을 막고 다른 계정 전환 전 확인한다.</li>
+<li>웹 세션은 Secure, HttpOnly, SameSite=Lax, Path=/인 영속 __Host- 쿠키에 둔다. 변경 요청은 동일 Origin 및 CSRF 토큰을 검사한다. 앱은 Keychain 또는 Android Keystore 기반 저장소에 토큰을 두고 Authorization Bearer를 사용한다. CORS는 지정 앱 출처만 추가 허용한다. 세션 만료 기간은 배포 설정으로 두고 만료 시 개인 링크로 재접속한다. <a href="https://cheatsheetseries.owasp.org/cheatsheets/Session_Management_Cheat_Sheet.html">OWASP 세션 관리 지침</a>을 적용한다.</li>
+<li>매 요청마다 서버가 세션·활성 상태·<a href="../requirements/business-rules.html">행위별 권한</a>·대상 소유권·회차 상태를 확인한다. 세션 실패 401, 권한 부족 403, 대상 없음 404, 형식 오류 422, 과다 시도 429로 구분한다. 링크 교환은 출처 IP와 비밀 해시별 속도를 제한하고 동일한 실패 문구를 쓴다.</li>
+<li>운영자는 별도 연락 경로로 본인을 확인한 후 개인 링크를 재발급한다. 기존 링크와 전 기기 세션을 함께 폐기한다. 추방과 탈퇴도 같은 처리를 하고 새 링크는 만들지 않는다. 로그아웃은 현재 세션만 삭제한다. 운영자 자신이 전 기기와 링크를 잃으면 호스트 관리자만 초기 운영자 ID의 비밀을 회전하는 CLI를 사용한다.</li>
+<li>개인정보 응답은 no-store로 둔다. 닉네임과 게시글은 일반 텍스트로 렌더링하고 SQL 매개변수를 바인딩한다. 외부 링크는 HTTPS만 허용하고 서버에서 가져오지 않는다. 다운로드는 자료 ID로 권한을 재확인하고 attachment, nosniff로 응답한다. 파일은 허용 확장자·실제 형식·바이트 한도와 디스크 잔량을 검사한다. 초과 시 413을 반환한다. <a href="https://cheatsheetseries.owasp.org/cheatsheets/File_Upload_Cheat_Sheet.html">OWASP 업로드 지침</a>에 따라 사용자 파일명을 저장 경로로 사용하지 않는다.</li>
+<li>운영자 변경 내역은 시각·행위자 ID·대상 ID·동작·결과를 제한된 로그에 기록한다. 본문·토큰·링크·파일명은 제외한다. 푸시 자격과 암호화 키는 호스트의 서비스 전용 비밀로 공급한다.</li>
+</ul>
+<h2 id="s3">알림 계약</h2>
+<p>수신자·시각과 기본 수신 허용은 <a href="data.html">열린 정책</a>에 대한 제안이다. 아래 종류 각각을 S8에서 켜고 끈다. 최소 인원 미달은 S2에만 표시한다.</p>
+<div class="scroll"><table>
+<thead>
+<tr>
+<th>kind</th>
+<th>제안 수신자와 시각</th>
+<th>event_key 구성</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>reminder</td>
+<td>시작 하루 전 휴식 외 구성원</td>
+<td>회차와 revision</td>
+</tr>
+<tr>
+<td>unanswered</td>
+<td>마감 하루 전 미응답자</td>
+<td>회차와 revision</td>
+</tr>
+<tr>
+<td>changed</td>
+<td>직접 변경 또는 이월 즉시 구성원</td>
+<td>회차와 revision</td>
+</tr>
+<tr>
+<td>signup</td>
+<td>최초 신청 즉시 구성원</td>
+<td>회차와 발표자</td>
+</tr>
+<tr>
+<td>material</td>
+<td>자료 등록 즉시 구성원</td>
+<td>자료 ID</td>
+</tr>
+<tr>
+<td>warning</td>
+<td>확정 또는 정정으로 경고가 추가된 당사자</td>
+<td>원인 회차와 평가 버전</td>
+</tr>
+<tr>
+<td>preview</td>
+<td>다음 출석에서 미발표 시 경고가 늘어날 당사자에게 평가 직후</td>
+<td>다음 회차와 평가 버전</td>
+</tr>
+<tr>
+<td>joined</td>
+<td>신규 가입 시 기존 구성원</td>
+<td>신규 구성원 ID</td>
+</tr>
+</tbody></table></div>
+<p>예약은 열린 회차의 시각에서 산출한다. 기동 시에도 예정 시각이 지났고 아직 시작·마감 전인 건만 처리한다. kind와 수신자까지 포함해 중복을 막는다. 정정 시 전후 평가를 비교해 무효가 된 알림을 표시하고 발송을 중지한다. 평가 버전은 원인 명령의 종류와 대상 ID 및 갱신 후 version 조합이다. 종료와 정정은 meeting을, 규칙 변경은 study를 대상으로 한다. 각 명령 안에서 기존 유효 알림과 비교해 새로 조건이 성립한 경우에만 생성한다. preview는 현재 열린 회차가 바뀌거나 조건이 사라지면 무효화한다. 이미 푸시로 보낸 문구는 회수할 수 없다.</p>
+<p>예를 들어 경고 없이 4회 연속 출석·미발표이고 N=5, M=1이면 다음 출석 사전 안내가 있다. 운영자가 규칙을 끄면 해당 안내를 무효화한다. 같은 회차에 N=1, M=1로 켜면 새 평가 구간의 첫 미발표부터 경고가 생기므로 새 study 버전으로 다시 안내한다. 같은 N=5, M=1로 다시 켠 경우에도 rule_epoch가 바뀌어 다음 출석은 새 구간 1회차이므로 안내하지 않는다.</p>
+<p>기기 토큰은 앱 시작·변경 시 등록하며 같은 기기의 이전 연결을 끊는다. 타이머는 대기 행을 읽고 수신 설정·유효성·세션을 재확인한다. 외부 전송은 DB 잠금 밖에서 한다. 무효 토큰은 제거하고 일시 실패는 지수 지연으로 최대 5회 재시도하는 안이다. 전송 직후 장애 시 중복이 가능하므로 앱은 알림 ID로 합친다. 잠금 화면에는 일반 문구만 보내고 탭하면 서버에서 현재 내용을 확인한다. 권한 거부와 푸시 장애에도 알림함은 유지된다.</p>
+<h2 id="s4">비용과 복구</h2>
+<p>PostgreSQL도 같은 VM에서 실행하고 로컬 연결만 허용하는 안을 기준으로 한다. 월 운영비는 VM 1대, 영속 디스크, 외부 백업 용량, 초과 송신량, 도메인과 앱 배포 계정 비용의 월 환산분을 합산한다. iOS 서명·빌드용 Mac 또는 CI도 별도로 산정한다. 예를 들어 주 2개 파일이 각각 10 MiB라면 52주에 원본 1,040 MiB가 늘고 파일마다 5회 다운로드하면 연간 5,200 MiB를 전송한다. 매일 전체 백업 7개를 보유하면 그 시점의 파일 부분만 약 7,280 MiB다. 실제 단가와 파일 한도는 호스팅 계약 및 자료량 확인 후 정한다. 백업 시간이 허용 창을 넘거나 파일 처리 중 API 지연이 반복되면 본문부터 비공개 객체 저장소로 옮긴다.</p>
+<p>매일 PostgreSQL의 <a href="https://www.postgresql.org/docs/current/app-pgdump.html"><code>pg_dump -Fc</code></a>로 자료 본문을 포함한 DB를 백업하고 암호화해 별도 위치에 보관한다. 정기적으로 격리된 빈 DB에 <code>pg_restore --exit-on-error</code>로 복원해 회차와 자료 본문을 확인한다.</p>
+<p>배포 시 API 쓰기와 타이머를 중단하고 진행 중인 트랜잭션이 끝나면 추가 백업을 만든다. 순번별 SQL과 <code>schema_migrations</code> 이력 기록을 같은 트랜잭션에서 실행한다. 제약 조건과 열린 회차를 확인한 뒤 새 서버를 시작한다. 실패하면 쓰기 재개 전 이전 릴리스와 배포 직전 백업으로 복귀한다.</p>
+<p>장애 복원 시 마지막 백업 이후 유실 가능성을 알리고 복구본에서 세션과 기존 접근 비밀을 폐기해 재발급한다. 추방·탈퇴 내역을 운영 로그와 대조한 뒤 재개한다. 정기적으로 격리 복원을 시험한다.</p>
+<h2 id="s5">구현 인수 시험</h2>
+<div class="scroll"><table>
+<thead>
+<tr>
+<th>범위</th>
+<th>입력과 기대 결과</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>배포</td>
+<td>외부에서 갱신된 TLS 인증서를 확인하고 같은 도메인에서 정적 파일 조회와 <code>POST /api/v1/sessions</code> 인증 시험</td>
+</tr>
+<tr>
+<td>R01~R05</td>
+<td>웹 가입 후 Android와 iOS에서 같은 이력 확인. 재발급·추방 뒤 세 기기 모두 기존 세션 거절, 휴식 양 끝 날짜 포함</td>
+</tr>
+<tr>
+<td>R06~R10</td>
+<td>마감 직후 응답과 타이머 경쟁에도 판정 동일. 이월 재시도는 한 번만 반영되며 무제 신청과 파일 바이트 및 링크 보존</td>
+</tr>
+<tr>
+<td>R11~R14</td>
+<td>응답만 있는 사람, 직접 체크인, 운영자 대리 기록과 두 발표자를 구분. 동시 종료와 중간 실패에서 다음 회차 중복·부분 저장 없음</td>
+</tr>
+<tr>
+<td>R15~R18</td>
+<td><a href="../requirements/business-rules.html">경고 계산 사례</a>의 11번째 경고가 9번째 정정 뒤 0. 달력과 이름 검색으로 같은 자료 확인</td>
+</tr>
+<tr>
+<td>R19~R21</td>
+<td>타인 글은 운영자도 수정 불가. 종류별 차단과 앱 권한 거부를 각각 시험. 세 환경에서 두 테마와 역할별 화면 확인</td>
+</tr>
+</tbody></table></div>
+</main></div></body></html>

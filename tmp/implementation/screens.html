@@ -1,0 +1,80 @@
+<!doctype html>
+<html lang="ko"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>화면 정의와 탐색 · Shaller</title><link rel="stylesheet" href="../style.css">
+<body><header><a href="../index.html">Shaller　/　문서 홈</a><a href="#top">맨 위로 ↑</a></header>
+<div id="top" class="layout"><nav><h2>요구사항</h2><a  href="../requirements/requirements.html"><small>01</small>스터디 관리 요구사항 정의서</a><a  href="../requirements/business-rules.html"><small>02</small>스터디 비즈니스 규칙 정의서</a><a  href="../requirements/mvp.html"><small>03</small>스터디 관리 MVP 범위</a><h2>구현 설계</h2><a  href="../implementation/README.html"><small>04</small>단일 스터디 구현 설계</a><a aria-current="page" href="../implementation/screens.html"><small>05</small>화면 정의와 탐색</a><a  href="../implementation/data.html"><small>06</small>데이터와 도메인 모델</a><a  href="../implementation/flows.html"><small>07</small>유스케이스별 흐름</a><a  href="../implementation/operations.html"><small>08</small>보안과 운영 설계</a><h2>작성 가이드</h2><a  href="../AGENTS.html"><small>09</small>문서 작성 규칙</a></nav>
+<main><h1>화면 정의와 탐색</h1><details><summary>이 문서의 목차</summary></details>
+<p>앱과 웹은 동일한 화면 ID와 접근 규칙을 사용한다. 좁은 화면에서는 상단 제목·상태 아래에 내용을 한 열로 쌓고 하단에 현재, 기록, 구성원, 게시판, 더보기를 둔다. 넓은 화면에서는 왼쪽에 메뉴, 중앙에 목록, 오른쪽에 선택 상세를 둔다. 종 아이콘은 항상 알림함으로 이동한다.</p>
+<figure><a href="../diagram2.svg"><img alt="도표 2 원본 크기로 보기" src="../diagram2.svg"></a><details><summary>Mermaid 원문</summary><pre>flowchart TD
+    A[&quot;S1 접속&quot;] --&gt; B[&quot;S2 현재 회차&quot;]
+    B --&gt; C[&quot;S3 회차 상세&quot;]
+    B --&gt; D[&quot;S4 구성원&quot;]
+    B --&gt; E[&quot;S5 기록&quot;]
+    E --&gt; C
+    D --&gt; C
+    B --&gt; F[&quot;S6 게시판&quot;]
+    B --&gt; G[&quot;S7 운영 설정&quot;]
+    B --&gt; H[&quot;S8 알림함과 내 설정&quot;]
+    H --&gt;|대상 다시 확인| C
+</pre></details></figure>
+<div class="scroll"><table>
+<thead>
+<tr>
+<th>화면</th>
+<th>위에서 아래로 배치</th>
+<th>조작과 상태</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>S1 접속</td>
+<td>초대 또는 개인 접속 표시, 초대일 때만 닉네임, 계속 버튼</td>
+<td>기존 세션은 S2로 이동. 신규 가입 직후 개인 링크 보관 안내와 복사 버튼. 무효 링크는 운영자 문의 안내</td>
+</tr>
+<tr>
+<td>S2 현재</td>
+<td>스터디명, 날짜·시간, 마감, 예정 인원/최소 인원, 내 응답, 발표자 목록</td>
+<td>미응답부터 참석·불참 선택. 마감 뒤에도 수정. 운영자는 결정 필요 배너에서 정상 진행, 날짜·시간 선택, 이월 실행. 충족 시에도 일정 메뉴 유지. 이월 버튼에 응답 초기화 명시</td>
+</tr>
+<tr>
+<td>S3 회차 상세</td>
+<td>일정, 출석·발표 실적, 신청자별 제목·파일·링크, 내 행동, 운영자 작업</td>
+<td>회차 전 빈 신청 허용, 자료 추가와 전송 진행률, 다운로드·외부 열기. 직접 체크인과 발표 완료는 별도 버튼. 운영자는 구성원별 체크박스와 확인 요약 후 종료. 종료 뒤 읽기 전용이며 운영자만 정정 모드 진입</td>
+</tr>
+<tr>
+<td>S4 구성원</td>
+<td>현재 명단과 휴식 배지, 각자의 출석·발표 수, 마지막 발표 경과와 경고, 선택한 사람의 이력</td>
+<td>이력에서 S3로 이동. 운영자만 대상 확인 후 재발급·추방. 과거 기록에서 추방자 보존 통계 접근</td>
+</tr>
+<tr>
+<td>S5 기록</td>
+<td>월 이동, 달력, 제목·발표자 통합 검색, 회차별 결과</td>
+<td>종료·현재를 문자로 구분. 날짜 또는 검색 결과에서 S3로 이동. 제목 없음은 ‘무제’로 표시. 결과 없음과 조회 실패 구분</td>
+</tr>
+<tr>
+<td>S6 게시판</td>
+<td>공지 목록, 선택 본문, 댓글 목록, 작성 폼</td>
+<td>본인 글 편집·삭제, 운영자는 타인 글 삭제 가능. 삭제 확인 후 본문 대신 삭제 표시</td>
+</tr>
+<tr>
+<td>S7 운영 설정</td>
+<td>초대 발급·복사, 스터디명, 요일·시간·최소 인원·마감, 의무 스위치와 N/M</td>
+<td>운영자 전용. 적용 시점과 입력 오류를 저장 전 표시. 초대 교체 시 기존 초대 폐기 안내</td>
+</tr>
+<tr>
+<td>S8 알림과 설정</td>
+<td>최신순 알림함, 종류별 스위치, 앱 푸시 권한, 테마, 닉네임, 휴식 기간, 로그아웃·탈퇴</td>
+<td>알림 선택 시 대상 화면으로 이동. 철회된 알림은 갱신 안내. 테마는 기기 로컬에 저장해 첫 렌더부터 적용. 탈퇴는 재확인</td>
+</tr>
+</tbody></table></div>
+<h3>현재 회차 배치 예시</h3>
+<figure><a href="../diagram3.svg"><img alt="도표 3 원본 크기로 보기" src="../diagram3.svg"></a><details><summary>Mermaid 원문</summary><pre>flowchart TD
+    A[&quot;스터디명 · 알림함&quot;] --&gt; B[&quot;현재 일정 · 마감 일시&quot;]
+    B --&gt; C[&quot;참석 예정 수 / 최소 인원 · 마감 결과&quot;]
+    C --&gt; D[&quot;내 응답 · 참석 예정 / 불참 예정&quot;]
+    D --&gt; E[&quot;운영자 전용 · 결정 또는 일정 조정&quot;]
+    E --&gt; F[&quot;발표자와 자료 · 신청&quot;]
+    F --&gt; G[&quot;상세 · 체크인 · 발표 기록&quot;]
+    G --&gt; H[&quot;현재 · 기록 · 구성원 · 게시판 · 더보기&quot;]
+</pre></details></figure>
+<p>불러오는 동안 상태 문구를 표시하고 저장 중에는 중복 입력을 막는다. 오프라인 쓰기는 보류하지 않고 연결 복구 후 재조회한다. 오류 시 비밀값 외의 작성 내용은 화면에 유지한다. 키보드로 모든 동작을 수행할 수 있게 하고 두 테마에서 상태를 문자로도 표시한다.</p>
+</main></div></body></html>
