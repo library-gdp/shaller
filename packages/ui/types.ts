@@ -25,4 +25,5 @@ export type ScreenProps = Account & {
   go(page: ScreenProps['page'], id?: number): void;
   api: Api;
   refresh(): void;
+  onSelfReissue(version: number): Promise<void>;
 };

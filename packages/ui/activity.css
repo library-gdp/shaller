@@ -1,0 +1,109 @@
+.activity { overflow-wrap: anywhere; word-break: keep-all; }
+.activity .stack, .activity .row > *, .activity button > span { min-width: 0; }
+.ac-between { justify-content: space-between; }
+.ac-status { position: sticky; top: env(safe-area-inset-top, 0); z-index: 1; background: var(--bg); padding: 8px 0; }
+.ac-status:empty { display: none; }
+.ac-group { min-inline-size: 0; border: none; padding: 0; margin: 0; }
+.ac-tag {
+  border-radius: 20px;
+  background: var(--soft);
+  color: var(--accent);
+  font-weight: 700;
+  font-size: .83rem;
+  padding: 4px 10px;
+}
+.activity .ac-hero {
+  color: #f7fffa;
+  background: #125950;
+  border-color: transparent;
+  gap: 24px;
+  font-variant-numeric: tabular-nums;
+}
+.ac-hero .ac-tag { background: #cdf6e5; color: #0c4c42; }
+.ac-hero h2 { font-size: clamp(1.15rem, 3.2vw, 1.65rem); margin-bottom: 6px; }
+.ac-hero small { color: #d1ece4; }
+.ac-hero .ac-meter { gap: 9px; }
+.activity progress {
+  width: 100%;
+  height: 7px;
+  display: block;
+  border: none;
+  border-radius: 5px;
+  overflow: hidden;
+  appearance: none;
+  --track: var(--line);
+  --fill: var(--accent);
+  background: var(--track);
+}
+.ac-hero progress { --track: #ffffff38; --fill: #8be8bd; }
+.activity progress::-webkit-progress-bar { background: var(--track); }
+.activity progress::-webkit-progress-value { background: var(--fill); }
+.activity progress::-moz-progress-bar { background: var(--fill); }
+.ac-choice { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+.ac-choice button { padding-inline: 4px; }
+.activity button[aria-pressed="true"], .activity .ac-person[aria-current] {
+  border-color: var(--accent);
+  color: var(--accent);
+  background: var(--soft);
+}
+.ac-wide { min-height: 54px; }
+.activity summary { cursor: pointer; font-weight: 700; }
+.activity summary svg { vertical-align: middle; margin-inline: 4px; }
+.activity details[open] > summary { margin-bottom: 16px; }
+.ac-entry { border-top: 1px solid var(--line); padding-top: 16px; }
+.ac-empty { text-align: center; padding: 22px 0; color: var(--muted); }
+.ac-empty svg { color: var(--accent); margin-bottom: 8px; }
+.activity .ac-link {
+  border: none;
+  padding: 0;
+  background: transparent;
+  min-height: 36px;
+  text-align: left;
+  color: var(--accent);
+}
+.activity .ac-link:hover { text-decoration: underline; }
+.activity .ac-file { justify-content: flex-start; text-align: left; word-break: break-all; }
+.activity input[type=file] { overflow: hidden; }
+.activity table { border-collapse: collapse; width: 100%; table-layout: fixed; }
+.activity th, .activity td { text-align: center; border-bottom: 1px solid var(--line); padding: 4px; }
+.activity th:first-child { text-align: left; width: 52%; }
+.activity thead { color: var(--muted); font-size: .87rem; }
+.activity .ac-check { display: grid; place-items: center; min-height: 44px; cursor: pointer; }
+.activity .ac-person, .activity .ac-result {
+  width: 100%;
+  text-align: left;
+  font-size: .93rem;
+  font-weight: 400;
+  padding: 14px;
+}
+.activity .ac-person { flex-direction: column; align-items: flex-start; gap: 5px; }
+.activity .ac-person b, .activity .ac-result strong { font-size: 1rem; }
+.activity .ac-result { justify-content: space-between; }
+.ac-result strong { display: block; margin-block: 4px; }
+.ac-result small { color: var(--muted); }
+.ac-calendar {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+  align-items: start;
+  gap: 4px 2px;
+}
+.ac-calendar > small { color: var(--muted); }
+.ac-calendar > span, .ac-calendar button {
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  gap: 0;
+  align-items: center;
+  justify-content: center;
+  min-height: 48px;
+  padding: 0;
+  font-size: .95rem;
+}
+.ac-calendar button small { font-size: .7rem; color: inherit; }
+.ac-calendar button + button { margin-top: 4px; }
+.ac-calendar [aria-current=date] { font-weight: 800; text-decoration: underline; text-underline-offset: 3px; }
+@media (min-width: 960px) {
+  .activity .ac-history { grid-template-columns: minmax(0, 1.15fr) minmax(0, .85fr); }
+}
