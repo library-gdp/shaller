@@ -75,7 +75,7 @@ erDiagram
 | `token_hash` | BYTEA | 기본키. 세션 토큰 해시 |
 | `member_id` | BIGINT | 외래키 → `member.id`. 세션을 발급받은 구성원 |
 | `expires_at` | BIGINT | 세션 만료 시각 |
-| `platform` | TEXT | 접속 환경. `web`, `android`, `ios` |
+| `platform` | TEXT | 접속 환경. `web`, `android` |
 | `push_token` | BYTEA? | 암호화한 앱 푸시 토큰 |
 
 ### 휴식 (`rest`)

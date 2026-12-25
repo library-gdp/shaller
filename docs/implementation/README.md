@@ -1,6 +1,6 @@
 # 다중 스터디 구현 설계
 
-[요구사항](../requirements/requirements.md) R01~R23을 [비즈니스 규칙](../requirements/business-rules.md)과 [MVP 범위](../requirements/mvp.md)에 맞춰 구현하는 제안이다. 한 서버가 스터디마다 하나의 열린 회차를 관리한다. 세 플랫폼은 같은 화면과 API를 사용한다.
+[요구사항](../requirements/requirements.md) R01~R23을 [비즈니스 규칙](../requirements/business-rules.md)과 [MVP 범위](../requirements/mvp.md)에 맞춰 구현하는 제안이다. 한 서버가 스터디마다 하나의 열린 회차를 관리한다. 웹과 Android 앱은 같은 화면과 API를 사용한다.
 
 | 설계 문서 | 구현 시 확인할 내용 |
 | --- | --- |
@@ -8,18 +8,17 @@
 | [화면](screens.md) | 화면별 배치, 권한, 실패 복구 |
 | [사용자 흐름](flows.md) | R 번호별 진입점과 결과 |
 | [보안과 운영](operations.md) | 인증 경계, 자료, 백업, 비용, 인수 시험 |
+| [Jenkins CI와 릴리스](ci.md) | 빌드 환경, 버전, 서명, 이미지와 설치 파일 게시 |
 
 ## 시스템과 기술 스택
 
 ```mermaid
 flowchart LR
     W["반응형 웹"] -->|HTTPS| B["Next.js · TLS 종료 · 정적 리소스 · /api · 타이머"]
-    A["Android · iOS"] -->|HTTPS /api| B
+    A["Android"] -->|HTTPS /api| B
     B --> D["PostgreSQL"]
     B -->|HTTPS| F["FCM"]
     F -->|Android| A
-    F --> P["APNs"]
-    P -->|iOS| A
 ```
 
 | 선택안 | 대안과 선택 이유 | 대가 |
@@ -27,7 +26,7 @@ flowchart LR
 | TypeScript, React 19, CSS 변수, Capacitor 8 | 개별 네이티브 UI보다 공통 폼·달력 검증이 쉽다 | 앱 링크, 파일, 푸시는 실제 기기별 시험 필요 |
 | Next.js App Router, Node.js 24 런타임, JSON Schema | 한 도메인에서 화면과 API를 제공하고 서버가 직접 HTTPS 연결을 받는다 | 인증서 갱신과 커스텀 서버 배포를 직접 관리 |
 | PostgreSQL, SQL 마이그레이션 | 행 잠금으로 회차 변경 순서를 제어하고 자료와 메타데이터를 함께 커밋한다 | DB 운영과 파일 증가에 따른 백업 비용 |
-| Firebase Admin SDK, 앱의 Firebase Messaging | 서버의 푸시 전송 경로를 FCM 하나로 통일 | iOS용 APNs 자격 설정과 기기 토큰 갱신 필요 |
+| Firebase Admin SDK, 앱의 Firebase Messaging | 서버의 푸시 전송 경로를 FCM 하나로 통일 | 기기 토큰 갱신 필요 |
 
 버전은 도입 후보이며 구현 시작 시 네이티브 빌드 호환성을 확인하고 잠금 파일로 고정한다.
 
@@ -46,7 +45,7 @@ flowchart LR
 | `apps/web/src/server/jobs` | 기동 시와 매분 마감·예약 처리 및 푸시 재시도. 명령은 usecases 경유 |
 | `apps/web/src/app`, `apps/web/public` | 페이지에서 공통 화면과 브라우저 어댑터를 연결하고 공개 정적 파일 제공 |
 | `packages/ui` | 웹과 앱의 공통 화면, 테마, API 클라이언트와 플랫폼 인터페이스 |
-| `apps/mobile` | capacitor.config, android, ios, src의 링크·키 저장소·다운로드·푸시 어댑터를 공통 화면에 연결 |
+| `apps/mobile` | capacitor.config, android, src의 링크·키 저장소·다운로드·푸시 어댑터를 공통 화면에 연결 |
 | `tests`, `deploy` | 도메인·통합·Playwright 시험, TLS 및 서비스 설정, 백업 절차 |
 
 ## API 경계
