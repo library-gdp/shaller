@@ -25,7 +25,7 @@ PostgreSQL에서 I는 BIGINT, T는 TEXT, B는 BYTEA, bool은 BOOLEAN이다. `?`�
 | --- | --- | --- |
 | member | id, nickname T, joined_at I, status T, left_at I?, first_round I, excluded_from I?, personal_hash B? | active, expelled, left. 공백 이름 거부. 재적 회차 범위는 first_round 이상 excluded_from 미만(없으면 계속). 활성일 때만 개인 해시 존재, UNIQUE |
 | study | id, admin_id I→member, invite_hash B?, name T, zone T, weekday I, start_min I, end_min I, lead_min I, minimum I, enabled bool, n I, m I, rule_epoch I | 최초 설정을 초기화 명령에 입력. IANA 시간대 고정, ISO 요일 1~7, 하루 중 분 0≤시작<종료≤1440, 마감 선행 분≥0, 최소 인원≥1, 1≤M≤N 제안 |
-| session | token_hash B PK, member_id I→member, expires_at I, platform T, push_token B? | web, android, ios. 앱 토큰은 암호화. 구성원 인덱스 |
+| session | token_hash B PK, member_id I→member, expires_at I, platform T, push_token B? | web, android. 앱 토큰은 암호화. 구성원 인덱스 |
 | rest | id, member_id I→member, first_day T, last_day T | 시작≤종료, 양 끝 포함 |
 | meeting | id, study_id I→study, starts I, ends I, deadline I, weekday I, start_min I, end_min I, lead_min I, minimum I, deadline_count I?, decision T, revision I, closed_at I?, enabled bool?, n I?, m I?, rule_epoch I? | deadline≤starts<ends. decision은 pending, sufficient, required, proceed. 종료 시 규칙 복사. `WHERE closed_at IS NULL`인 study_id 부분 유일 인덱스, starts 인덱스 |
 | participation | meeting_id I→meeting, member_id I→member, response T?, signed_up bool, title T?, attended bool, presented bool | 앞 두 열 복합 PK, 역순 인덱스. 응답 yes/no, NULL 또는 행 없음은 미응답. bool 기본 false, 제목은 선택 |
