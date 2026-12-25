@@ -3,6 +3,7 @@ package app.shaller.mobile;
 import static org.junit.Assert.*;
 
 import android.content.Intent;
+import android.content.pm.PackageInfo;
 import android.graphics.Bitmap;
 import android.graphics.Canvas;
 import android.net.Uri;
@@ -16,6 +17,7 @@ import org.robolectric.Robolectric;
 import org.robolectric.RobolectricTestRunner;
 import org.robolectric.annotation.Config;
 import org.robolectric.annotation.GraphicsMode;
+import org.robolectric.shadows.ShadowWebView;
 
 @RunWith(RobolectricTestRunner.class)
 @Config(sdk = 35, qualifiers = "w390dp-h844dp-port-xhdpi")
@@ -35,6 +37,10 @@ public class MainActivityTest {
     }
 
     @Test public void coldStartDiscardsLaunchSecretAndLoadsLocalApp() throws Exception {
+        PackageInfo provider = new PackageInfo();
+        provider.packageName = "com.google.android.webview";
+        provider.versionName = "139.0.0";
+        ShadowWebView.setCurrentWebViewPackage(provider);
         Uri link = Uri.parse(BuildConfig.ORIGIN + "/#invite=" + "b".repeat(43));
         try (var controller = Robolectric.buildActivity(MainActivity.class,
                 new Intent(Intent.ACTION_VIEW, link)).setup()) {
