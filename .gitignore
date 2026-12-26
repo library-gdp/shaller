@@ -5,3 +5,12 @@
 
 # SDD workflow run records; local to each developer.
 /runs/
+
+/mw/
+node_modules/
+.next/
+*.tsbuildinfo
+.env
+.env.*
+!.env.example
+next-env.d.ts
