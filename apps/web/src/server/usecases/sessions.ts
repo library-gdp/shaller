@@ -1,7 +1,8 @@
 import { settleDeadline } from './meetings.ts';
 import type { PoolClient } from 'pg';
 import { accountSchemas } from '../../../../../packages/contracts/accounts.ts';
-import { fail, validate } from './context.ts';
+import { sessionSchemas } from '../../../../../packages/contracts/responses.ts';
+import { fail, responseJson, validate } from './context.ts';
 import { digest, link, member, memberFields, origin, seconds, secret } from './credentials.ts';
 import { notifyJoined } from './social.ts';
 
@@ -22,7 +23,7 @@ function readCookie(request: Request, name: string) {
 export function csrf(request: Request) {
   const current = readCookie(request, csrfName);
   const value = current?.match(/^[\w-]{43}$/) ? current : secret();
-  return Response.json({ csrf: value }, { headers: { 'Set-Cookie': cookie(csrfName, value, 86400) } });
+  return responseJson(sessionSchemas.csrf, { csrf: value }, { headers: { 'Set-Cookie': cookie(csrfName, value, 86400) } });
 }
 
 export function credentials(request: Request) {
@@ -84,7 +85,7 @@ export async function exchange(db: PoolClient, request: Request, auth: Credentia
   const now = seconds();
   const prior = await identify(db, auth, now);
   const same = !!prior && valid && (invite ? prior.study_id === target.study_id : prior.id === target.id);
-  if (path === 'links/preview') return Response.json({ valid, same });
+  if (path === 'links/preview') return responseJson(sessionSchemas.preview, { valid, same });
   if (!valid) fail(422, 'invalid_link');
   if (invite && same) fail(409, 'already_joined');
 
@@ -110,8 +111,8 @@ export async function exchange(db: PoolClient, request: Request, auth: Credentia
   await db.query('INSERT INTO session(token_hash,member_id,expires_at,platform) VALUES ($1,$2,$3,$4)',
     [digest(token), me.id, expires_at, auth.platform]);
   const android = auth.platform === 'android';
-  return Response.json({
-    me, expires_at, token: android ? token : undefined,
-    personal_link: personal ? link('personal', personal) : undefined,
+  return responseJson(sessionSchemas[android ? 'android' : 'web'][path], {
+    me, expires_at, ...(android && { token }),
+    ...(personal && { personal_link: link('personal', personal) }),
   }, { status: 201, headers: android ? {} : { 'Set-Cookie': cookie(cookieName, token, ttl) } });
 }

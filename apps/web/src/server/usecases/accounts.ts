@@ -65,8 +65,14 @@ export async function accounts(ctx: Context): Promise<Result | undefined> {
     case 'GET study': return { data: { study, me, admin } };
     case 'GET members': {
       const { rows } = await db.query(`SELECT ` + memberFields + `,
-        EXISTS(SELECT FROM rest WHERE member_id=member.id AND $2 BETWEEN first_day AND last_day) AS resting
-        FROM member WHERE study_id=$1 AND status='active' ORDER BY id LIMIT $3 OFFSET $4`,
+        COALESCE(periods.resting, false) AS resting, COALESCE(periods.rests, '[]'::json) AS rests
+        FROM member CROSS JOIN LATERAL (
+          SELECT bool_or(first_day <= $2) AS resting,
+            json_agg(json_build_object('first_day', first_day, 'last_day', last_day)
+                     ORDER BY first_day, last_day) AS rests
+          FROM rest WHERE member_id=member.id AND last_day >= $2
+        ) periods
+        WHERE study_id=$1 AND status='active' ORDER BY id LIMIT $3 OFFSET $4`,
       [study.id, localDate(now, study.zone).toString(), limit + 1, cursor]);
       return { data: { items: rows.slice(0, limit), next: rows.length > limit ? cursor + limit : null } };
     }

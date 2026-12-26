@@ -1,6 +1,6 @@
 import { uuid } from './common.ts';
 
-export function fields(properties: Record<string, object>) {
+export function fields<T extends Record<string, object>>(properties: T) {
   return { type: 'object', properties, required: Object.keys(properties), additionalProperties: false };
 }
 

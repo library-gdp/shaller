@@ -58,7 +58,10 @@ test('study isolation, session lifecycle and atomic account commands', { skip: !
     return result;
   }
 
-  const first = await initialize(input(), pool);
+  // Midnight in Seoul, still the previous day in UTC.
+  let instant = Date.parse('2026-03-01T15:00:00Z');
+  t.mock.method(Date, 'now', () => instant);
+  const first = await initialize({ ...input(), zone: 'Asia/Seoul' }, pool);
   await assert.rejects(initialize(input(), pool), { status: 409 });
   const admin = await api(201, 'POST sessions', undefined, { secret: secret(first.personal_link) });
   const invite = await api(201, 'POST study/invite', admin, {}, 1);
@@ -79,10 +82,20 @@ test('study isolation, session lifecycle and atomic account commands', { skip: !
   assert.equal((await pool.query('SELECT decision FROM meeting')).rows[0].decision, 'required');
   await api(409, 'PATCH me', { ...guest, me: admin.me }, { nickname: 'bad' }, 1);
   await api(422, 'POST me/rest', guest, { first_day: '2026-02-30', last_day: '2026-03-03' });
-  const today = new Date().toISOString().slice(0, 10);
-  await api(201, 'POST me/rest', guest, { first_day: today, last_day: today });
+  assert.deepEqual(await api(409, 'GET members', { ...guest, me: admin.me }), { error: 'member_changed' });
+  const past = { first_day: '2026-03-01', last_day: '2026-03-01' };
+  const today = { first_day: '2026-03-02', last_day: '2026-03-02' };
+  const future = { first_day: '2026-03-03', last_day: '2026-03-05' };
+  await api(201, 'POST me/rest', guest, future);
+  await api(201, 'POST me/rest', guest, past);
+  const before = await api(200, 'GET members', admin);
+  assert.deepEqual(before.items[0].rests, []);
+  assert.equal(before.items[1].resting, false);
+  assert.deepEqual(before.items[1].rests, [future]);
+  await api(201, 'POST me/rest', guest, today);
   const list = await api(200, 'GET members?limit=1&cursor=1', admin);
   assert.equal(list.items[0].resting, true);
+  assert.deepEqual(list.items[0].rests, [today, future]);
   assert.equal(list.next, null);
   assert.equal((await api(200, 'PATCH me', guest, { nickname: 'new' }, 1)).version, 2);
   await api(409, 'PATCH me', guest, { nickname: 'stale' }, 1);
@@ -155,4 +168,20 @@ test('study isolation, session lifecycle and atomic account commands', { skip: !
   await api(401, 'GET study', another);
   await recover(first.study.id, pool);
   await api(401, 'GET study', admin);
+
+  const expiring = await api(201, 'POST sessions', undefined, { secret: secret(created.personal_link) });
+  await api(200, 'GET study', expiring);
+  instant = expiring.expires_at * 1000;
+  await api(401, 'GET study', expiring);
+
+  instant += 61000;
+  const preview = { kind: 'invite', secret: invitation.secret };
+  for (let i = 0; i < 60; i++) await api(200, 'POST links/preview', undefined, preview);
+  await api(429, 'POST links/preview', undefined, preview);
+  // The rejected 61st attempt also counts against the 120 requests per IP.
+  const differentLink = { ...preview, secret: 'x'.repeat(43) };
+  for (let i = 0; i < 59; i++) await api(200, 'POST links/preview', undefined, differentLink);
+  await api(429, 'POST links/preview', undefined, differentLink);
+  instant += 60000;
+  await api(200, 'POST links/preview', undefined, preview);
 });
