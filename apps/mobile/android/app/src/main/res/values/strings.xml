@@ -1,0 +1,7 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">Shaller</string>
+    <string name="title_activity_main">Shaller</string>
+    <string name="package_name">app.shaller.mobile</string>
+    <string name="custom_url_scheme">app.shaller.mobile</string>
+</resources>

@@ -1,5 +1,5 @@
-import { notFound } from 'next/navigation';
+import App from '../../../../packages/ui/App.tsx';
 
 export default function Page() {
-  notFound();
+  return <App />;
 }
