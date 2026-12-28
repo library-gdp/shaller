@@ -1,13 +1,24 @@
-// Trusted Pipeline from SCM. The agent connects to the Docker host over SSH.
+// Trusted Pipeline from SCM. Only the SSH client runs in the deployment container.
 pipeline {
     agent { label 'docker-host' }
     options { disableConcurrentBuilds() }
+    environment {
+        AGENT_UID = "${sh(script: 'id -u', returnStdout: true).trim()}"
+    }
     parameters {
         booleanParam(name: 'SNAPSHOT', defaultValue: false,
                      description: 'Include snapshots (latest-SNAPSHOT instead of latest)')
     }
     stages {
         stage('Deploy server') {
+            agent {
+                dockerfile {
+                    dir 'ci/ssh'
+                    additionalBuildArgs "--build-arg AGENT_UID=${env.AGENT_UID}"
+                    args '--add-host=host.docker.internal:host-gateway'
+                    reuseNode true
+                }
+            }
             steps {
                 withCredentials([
                     sshUserPrivateKey(credentialsId: 'shaller-prod-ssh',
