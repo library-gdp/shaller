@@ -8,5 +8,6 @@ export type Platform = {
   requestPush(): Promise<boolean>;
   download(blob: Blob, name: string): Promise<void>;
   open(url: string): Promise<void>;
+  share(url: string): Promise<void>;
   copy(text: string): Promise<void>;
 };

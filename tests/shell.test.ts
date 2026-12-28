@@ -12,6 +12,7 @@ const platform: Platform = {
   onPush: () => () => {},
   requestPush: async () => false,
   download: async () => {},
+  share: async () => {},
   copy: async () => {},
   open: async () => {},
 };
@@ -19,10 +20,10 @@ const platform: Platform = {
 test('접속 링크는 지정한 종류와 길이의 조각만 해석한다', () => {
   const origin = platform.origin + '/';
   const secret = 'a'.repeat(41) + '-_';
-  for (const kind of ['personal', 'invite']) {
+  for (const kind of ['recovery', 'invite']) {
     assert.deepEqual(accessLink(origin + '#' + kind + '=' + secret), { kind, secret });
   }
-  for (const suffix of ['?personal=' + secret, '#invite=short', '#invite=' + secret + '&extra=1', '#admin=' + secret]) {
+  for (const suffix of ['?recovery=' + secret, '#invite=short', '#invite=' + secret + '&extra=1', '#admin=' + secret]) {
     assert.equal(accessLink(origin + suffix), null);
   }
 });

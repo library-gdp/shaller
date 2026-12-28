@@ -28,11 +28,11 @@ async function claim(source: Pool, now: number) {
             SELECT FROM meeting a JOIN study st ON st.id=a.study_id
             WHERE a.study_id=m.study_id AND a.closed_at IS NULL
             AND n.event_key=a.id::text || ':' || a.revision::text
-            AND CASE WHEN n.kind='reminder' THEN a.starts>$1
-              AND NOT EXISTS (SELECT FROM rest r WHERE r.member_id=m.id
+            AND a.starts>$1 AND CASE WHEN n.kind='reminder' THEN
+              NOT EXISTS (SELECT FROM rest r WHERE r.member_id=m.id
                 AND (to_timestamp(a.starts) AT TIME ZONE st.zone)::date BETWEEN r.first_day::date AND r.last_day::date)
             ELSE
-              a.deadline>$1 AND NOT EXISTS (SELECT FROM participation r
+              NOT EXISTS (SELECT FROM participation r
                 WHERE r.meeting_id=a.id AND r.member_id=m.id AND r.response IS NOT NULL) END
           ))) eligible
        FROM delivery d JOIN notification n ON d.notification_id=n.id
@@ -50,7 +50,7 @@ async function claim(source: Pool, now: number) {
 }
 
 export async function drain(source: Pool, clock: () => number, send: Sender = sendFirebase) {
-  // Bound each pass so an ongoing backlog does not starve deadline checks.
+  // Bound each pass so an ongoing backlog does not starve scheduled work.
   for (let count = 0; count < 100; count++) {
     const row = await claim(source, clock());
     if (!row) break;

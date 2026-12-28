@@ -6,7 +6,6 @@ export type Round = {
   id: number
   round_no: number
   starts: number
-  ends: number
   closed_at: number | null
 }
 export type RecordFlags = { attended: boolean; presented: boolean }
@@ -28,10 +27,6 @@ export type Participant = RecordFlags & {
 export type Detail = Round & {
   version: number
   revision: number
-  deadline: number
-  deadline_count: number | null
-  decision: 'pending' | 'required' | 'sufficient' | 'proceed'
-  minimum: number
   current_count: number
   participants: Participant[]
   materials: { member_id: number; id: string; filename: string | null; url: string | null }[]
@@ -50,13 +45,10 @@ export function localInput(seconds: number, zone: string) {
   return local(seconds, zone).toPlainDateTime().toString({ smallestUnit: 'minute' })
 }
 
-export function scheduleChange(start: string, end: string, zone: string) {
-  const parse = (value: string) => Temporal.PlainDateTime.from(value)
+export function scheduleChange(start: string, zone: string) {
+  const starts = Temporal.PlainDateTime.from(start)
     .toZonedDateTime(zone, { disambiguation: 'reject' }).epochMilliseconds / 1000
-  const starts = parse(start)
-  const ends = parse(end)
-  if (starts >= ends) throw new RangeError()
-  return { kind: 'change', starts, ends }
+  return { kind: 'change', starts }
 }
 
 export function monthRange(month: Temporal.PlainYearMonth) {

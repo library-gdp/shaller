@@ -1,5 +1,4 @@
 import { pool, transaction } from '../db/index.ts';
-import { settleDeadline } from '../usecases/meetings.ts';
 import { scheduledAlerts } from '../usecases/notifications.ts';
 import { drain } from './delivery.ts';
 
@@ -11,7 +10,6 @@ export async function runJobs(source = pool, clock = () => Math.floor(Date.now()
       await transaction(async db => {
         await db.query('SELECT id FROM study WHERE id=$1 FOR UPDATE', [study_id]);
         const now = clock();
-        await settleDeadline(db, study_id, now);
         await scheduledAlerts(db, study_id, now);
       }, source);
     } catch {

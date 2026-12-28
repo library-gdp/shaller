@@ -53,16 +53,13 @@ export async function notifyMeeting(ctx: Context, kind: 'changed'|'signup'|'mate
 
 export async function scheduledAlerts(db: PoolClient, studyId: number, now: number) {
   const { rows: [row] } = await db.query(
-    `SELECT a.id,a.starts,a.deadline,a.revision,s.zone FROM meeting a JOIN study s ON s.id=a.study_id
+    `SELECT a.id,a.starts,a.revision,s.zone FROM meeting a JOIN study s ON s.id=a.study_id
      WHERE a.study_id=$1 AND a.closed_at IS NULL`, [studyId]);
   if (!row) return;
   const key = row.id + ':' + row.revision;
   const target = '/meetings/' + row.id;
-  const due = (until: number) => until - 86400 <= now && now < until;
-  if (due(row.starts)) {
+  if (row.starts - 86400 <= now && now < row.starts) {
     await emit(db, studyId, now, 'reminder', key, target, { restDay: localDate(row.starts, row.zone).toString() });
-  }
-  if (due(row.deadline)) {
     await emit(db, studyId, now, 'unanswered', key, target, { unanswered: row.id });
   }
 }

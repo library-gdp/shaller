@@ -76,7 +76,7 @@ public final class DevicePlugin extends Plugin {
     }
 
     static boolean validLink(String link) {
-        return link != null && link.matches(Pattern.quote(BuildConfig.ORIGIN) + "/#(personal|invite)=[A-Za-z0-9_-]{43}");
+        return link != null && link.matches(Pattern.quote(BuildConfig.ORIGIN) + "/#(recovery|invite)=[A-Za-z0-9_-]{43}");
     }
 
     private boolean verified() {
@@ -152,6 +152,22 @@ public final class DevicePlugin extends Plugin {
             call.resolve();
         } catch (Exception unavailable) {
             call.reject("링크를 열 수 없습니다.");
+        }
+    }
+
+    @PluginMethod
+    public void share(PluginCall call) {
+        String url = call.getString("url", "");
+        if (!validLink(url) || !url.startsWith(BuildConfig.ORIGIN + "/#invite=")) {
+            call.reject("잘못된 초대 링크입니다.");
+            return;
+        }
+        try {
+            Intent send = new Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, url);
+            getActivity().startActivity(Intent.createChooser(send, "초대 링크 공유"));
+            call.resolve();
+        } catch (Exception unavailable) {
+            call.reject("링크를 공유할 수 없습니다.");
         }
     }
 

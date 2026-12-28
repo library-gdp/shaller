@@ -15,7 +15,6 @@
     "test": "node --test tests/*.test.*",
     "typecheck": "tsc --noEmit",
     "migrate": "node apps/web/src/server/db/migrate.ts",
-    "init-study": "node apps/web/src/server/admin.ts init",
     "recover-admin": "node apps/web/src/server/admin.ts recover"
   },
   "devDependencies": {

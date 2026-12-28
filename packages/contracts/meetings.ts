@@ -9,8 +9,8 @@ const flag = { type: 'boolean' };
 
 export const meetingSchemas = {
   close: fields({}),
-  change: fields({ kind: { const: 'change' }, starts: seconds, ends: seconds }),
-  decision: fields({ kind: { enum: ['proceed', 'carry'] } }),
+  change: fields({ kind: { const: 'change' }, starts: seconds }),
+  carry: fields({ kind: { const: 'carry' } }),
   response: fields({ response: { enum: ['yes', 'no'] } }),
   signup: fields({ title: { type: ['string','null'], maxLength: 500 } }, []),
   records: { ...fields({ attended: flag, presented: flag }, []), minProperties: 1 },

@@ -180,7 +180,6 @@ input[role="switch"]:checked::before { transform: translateX(18px); }
 .access > section { width: min(100%, 448px); padding: clamp(24px, 5vw, 40px); }
 .access .brand { margin-bottom: 22px; }
 .access h1 { font-size: 1.6rem; }
-.access label.row { flex-wrap: nowrap; }
 .rail {
   position: fixed;
   inset: 0 auto 0 0;

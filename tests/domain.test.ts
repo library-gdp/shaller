@@ -1,7 +1,7 @@
 import { test } from "node:test"
 import assert from "node:assert/strict"
 import {
-  assessDeadline, canAttach, canRecord, canSignUp, closeMeeting, decide, newMeeting,
+  canAttach, canRecord, canSignUp, closeMeeting, reschedule, newMeeting,
 } from "../apps/web/src/server/domain/meeting.ts"
 import { evaluate, updateRule } from "../apps/web/src/server/domain/evaluation.ts"
 
@@ -9,77 +9,48 @@ const utc = (iso: string) => Date.parse(iso + "Z") / 1000
 const member = { first_round: 1, excluded_from: null }
 const rule = { enabled: true, n: 5, m: 2, rule_epoch: 1 }
 const study = {
-  ...rule, zone: "Asia/Seoul", weekday: 6, start_min: 600, end_min: 720, lead_min: 180, minimum: 3,
+  ...rule, zone: "Asia/Seoul", weekday: 6, start_min: 600,
 }
 const now = utc("2026-01-09T23:00")
 const first = newMeeting(study, now)
 
-test("R06 local first start, deadline, 24:00 and strict next recurrence", () => {
+test("R06 local first start and strict next recurrence", () => {
   assert.equal(first.starts, utc("2026-01-10T01:00"))
-  assert.equal(first.deadline, utc("2026-01-09T22:00"))
-  assert.equal(newMeeting({ ...study, end_min: 1440 }, first.starts).ends, utc("2026-01-17T15:00"))
+  assert.equal(newMeeting(study, first.starts).starts, utc("2026-01-17T01:00"))
+  assert.equal(newMeeting({ ...study, start_min: 0 }, first.starts).starts, utc("2026-01-16T15:00"))
   assert.throws(() => newMeeting({ ...study, weekday: 0 }, now))
-  assert.throws(() => newMeeting({ ...study, end_min: 600 }, now))
-  assert.throws(() => newMeeting({ ...study, minimum: 0 }, now))
-  assert.throws(() => newMeeting({ ...study, lead_min: -1 }, now))
+  assert.throws(() => newMeeting({ ...study, start_min: 1440 }, now))
+  assert.throws(() => newMeeting({ ...study, start_min: -1 }, now))
   assert.throws(() => newMeeting({ ...study, zone: "Bad/Zone" }, now))
   for (const zone of ["+09:00", "-05:00", "+09", "−05:00"]) {
     assert.throws(() => newMeeting({ ...study, zone }, now), RangeError)
   }
 })
 
-test("R06 DST changes preserve wall clock while lead is elapsed minutes", () => {
+test("R06 DST changes preserve wall clock", () => {
   const sunday = newMeeting({ ...study, zone: "Europe/Berlin", weekday: 7, start_min: 240 },
     utc("2026-03-28T23:00"))
   assert.equal(sunday.starts, utc("2026-03-29T02:00"))
-  assert.equal(sunday.deadline, utc("2026-03-28T23:00"))
 })
 
-test("R13 closure skips a collapsed DST slot after this week’s slot elapsed", () => {
-  const berlin = { ...study, zone: "Europe/Berlin", weekday: 7, start_min: 150, end_min: 210 }
+test("R13 the next weekly slot resolves a DST gap in local time", () => {
+  const berlin = { ...study, zone: "Europe/Berlin", weekday: 7, start_min: 150 }
   const current = newMeeting(berlin, utc("2026-03-21T12:00"))
-  const { next } = closeMeeting(current, berlin, utc("2026-03-22T12:00"), 3)
-  assert.equal(next.starts, utc("2026-04-05T00:30"))
-  assert.equal(next.ends, utc("2026-04-05T01:30"))
+  const { next } = closeMeeting(current, berlin, utc("2026-03-22T12:00"))
+  assert.equal(next.starts, utc("2026-03-29T01:30"))
   assert.equal(next.round_no, 2)
 })
 
-test("R07–08 freeze deadline count before later response, require explicit decision", () => {
-  assert.equal(assessDeadline(first, first.deadline - 1, 0), first)
-  const required = assessDeadline(first, first.deadline, 2)
-  assert.equal(required.decision, "required")
-  assert.equal(assessDeadline(required, now, 3).deadline_count, 2)
-  assert.throws(() => closeMeeting(required, study, now, 3), /decision required/)
-  assert.throws(() => closeMeeting(first, study, now, 2), /decision required/)
-  const { meeting } = decide(required, study.zone, { kind: "proceed" }, now, 3)
-  assert.equal(meeting.decision, "proceed")
-  assert.equal(closeMeeting(meeting, study, now, 3).closed.deadline_count, 2)
-  const sufficient = assessDeadline(first, now, 3)
-  assert.equal(sufficient.decision, "sufficient")
-  assert.equal(closeMeeting(sufficient, study, now, 1).closed.deadline_count, 3)
-  assert.throws(() => decide(sufficient, study.zone, { kind: "proceed" }, now, 1))
-})
-
 test("R08 direct change preserves responses, carry resets responses and uses snapshot", () => {
-  const sufficient = assessDeadline(first, now, 3)
-  const change = { kind: "change" as const, starts: utc("2026-01-12T10:00"),
-    ends: utc("2026-01-12T11:00"), previousStarts: null }
-  assert.throws(() => decide(first, study.zone, { ...change, previousStarts: change.starts }, now, 3))
-  assert.throws(() => decide(first, study.zone, { ...change, ends: change.starts }, now, 3))
-  const direct = decide(sufficient, study.zone, change, now, 3)
+  const change = { kind: "change" as const, starts: utc("2026-01-12T10:00"), previousStarts: null }
+  assert.throws(() => reschedule(first, study.zone, { ...change, previousStarts: change.starts }))
+  const direct = reschedule(first, study.zone, change)
   assert.equal(direct.resetResponses, false)
-  assert.equal(direct.meeting.deadline, change.starts - 10800)
-  assert.equal(direct.meeting.decision, "pending")
-  assert.equal(direct.meeting.deadline_count, null)
-  const carried = decide(direct.meeting, study.zone, { kind: "carry" }, now, 3)
+  assert.equal(direct.starts, change.starts)
+  const carried = reschedule({ ...first, ...direct }, study.zone, { kind: "carry" })
   assert.equal(carried.resetResponses, true)
-  assert.equal(carried.meeting.round_no, 1)
-  assert.equal(carried.meeting.starts, utc("2026-01-17T01:00"))
-  assert.equal(carried.meeting.revision, 3)
-  assert.equal(carried.meeting.minimum, 3)
-  const late = decide(first, study.zone, { kind: "carry" }, carried.meeting.deadline, 3)
-  assert.equal(late.meeting.deadline_count, 0)
-  assert.equal(late.meeting.decision, "required")
+  assert.equal(carried.starts, utc("2026-01-17T01:00"))
+  assert.equal(carried.revision, 3)
 })
 
 test("R09–14 own signup/material timing, attendance independent of time, admin corrections", () => {
@@ -93,7 +64,7 @@ test("R09–14 own signup/material timing, attendance independent of time, admin
   assert.ok(canRecord(first, member, self))
   assert.ok(!canRecord(first, member, { admin: false, self: false }))
   assert.ok(canRecord(first, member, admin))
-  const { closed } = closeMeeting(first, study, first.deadline - 1, 0)
+  const { closed } = closeMeeting(first, study, now)
   assert.ok(!canSignUp(closed, now))
   assert.ok(!canAttach(closed, { signed_up: true, presented: false }))
   assert.ok(!canRecord(closed, member, self))
@@ -102,19 +73,18 @@ test("R09–14 own signup/material timing, attendance independent of time, admin
   assert.ok(!canRecord(closed, { ...member, first_round: 2 }, admin))
 })
 
-test("R13 closure copies rule, generates one new regular slot after both end and closure", () => {
-  const updated = { ...study, weekday: 1, minimum: 4, rule_epoch: 2, n: 4 }
-  const { closed, next } = closeMeeting(first, updated, now, 3)
+test("R13 closure copies rule, generates one new regular slot after both start and closure", () => {
+  const updated = { ...study, weekday: 1, rule_epoch: 2, n: 4 }
+  const { closed, next } = closeMeeting(first, updated, now)
   assert.equal(closed.closed_at, now)
   assert.equal(closed.rule_epoch, 2)
   assert.equal(closed.n, 4)
   assert.equal(next.starts, utc("2026-01-12T01:00"))
-  assert.equal(next.minimum, 4)
   assert.equal(next.round_no, 2)
-  assert.equal(closeMeeting(first, study, first.deadline - 1, 0).next.starts, utc("2026-01-17T01:00"))
-  assert.equal(closeMeeting(first, updated, utc("2026-01-15T00:00"), 3).next.starts, utc("2026-01-19T01:00"))
-  assert.throws(() => closeMeeting(closed, study, now, 3))
-  assert.throws(() => decide(closed, study.zone, { kind: "carry" }, now, 3))
+  assert.equal(closeMeeting(first, study, now).next.starts, utc("2026-01-17T01:00"))
+  assert.equal(closeMeeting(first, updated, utc("2026-01-15T00:00")).next.starts, utc("2026-01-19T01:00"))
+  assert.throws(() => closeMeeting(closed, study, now))
+  assert.throws(() => reschedule(closed, study.zone, { kind: "carry" }))
 })
 
 const history = Array.from({ length: 11 }, (_, i) => ({

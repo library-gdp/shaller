@@ -7,7 +7,7 @@ import com.getcapacitor.BridgeActivity;
 public class MainActivity extends BridgeActivity {
     @Override
     protected void onCreate(Bundle state) {
-        // Capacitor caches the initial intent URI. Keep login secrets out of that cache.
+        // Capacitor caches the initial intent URI. Keep link secrets out of that cache.
         Intent launch = getIntent();
         setIntent(new Intent());
         registerPlugin(DevicePlugin.class);

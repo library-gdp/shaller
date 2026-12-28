@@ -14,23 +14,23 @@ test('member pages reject private fields and invalid cursors', async () => {
   const page = { items: [item], next: null };
   assert.deepEqual(await responseJson(schema, page).json(), page);
   for (const invalid of [
-    { ...page, items: [{ ...item, personal_hash: 'secret' }] },
+    { ...page, items: [{ ...item, password_hash: 'secret' }] },
     { ...page, items: [{ ...item, rests: [{ ...item.rests[0], member_id: 2 }] }] },
     { ...page, next: '3' },
   ]) assert.throws(() => responseJson(schema, invalid), { status: 500, message: 'internal' });
 });
 
-test('only Android receives tokens and only join issues a personal link', () => {
+test('only Android receives tokens and credential fields never appear in sessions', () => {
   const token = 'a'.repeat(43);
   const web = { me, expires_at: 200 };
   const android = { ...web, token };
-  const join = { ...android, personal_link: 'https://example.org/#personal=' + token };
-  responseJson(sessionSchemas.web.sessions, web);
-  responseJson(sessionSchemas.android.sessions, android);
-  responseJson(sessionSchemas.android.join, join);
-  assert.throws(() => responseJson(sessionSchemas.web.sessions, android), { status: 500 });
-  assert.throws(() => responseJson(sessionSchemas.android.sessions, join), { status: 500 });
-  assert.throws(() => responseJson(sessionSchemas.android.join, android), { status: 500 });
+  responseJson(sessionSchemas.web, web);
+  responseJson(sessionSchemas.android, android);
+  assert.throws(() => responseJson(sessionSchemas.web, android), { status: 500 });
+  assert.throws(() => responseJson(sessionSchemas.android, web), { status: 500 });
+  for (const field of ['login_id', 'password_hash', 'reset_token', 'invite_code']) {
+    assert.throws(() => responseJson(sessionSchemas.android, { ...android, me: { ...me, [field]: token } }), { status: 500 });
+  }
 });
 
 test('errors and nested comments reject unexpected fields', () => {

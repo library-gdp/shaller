@@ -22,14 +22,14 @@ test('R19, R20, R23 board, notifications and Android delivery', { skip: !connect
   await migrate(source);
   await source.query(`
     BEGIN;
-    INSERT INTO study(id,admin_id,create_key,name,zone,weekday,start_min,end_min,lead_min,minimum,enabled,n,m)
-      VALUES (1,1,'a','A','Asia/Seoul',2,600,660,10,2,true,1,1),(2,3,'b','B','UTC',2,600,660,10,2,true,1,1);
-    INSERT INTO member(id,study_id,nickname,joined_at,first_round,personal_hash)
-      VALUES (1,1,'admin',0,1,'a'),(2,1,'member',0,1,'b'),(3,2,'admin',0,1,'c');
+    INSERT INTO study(id,admin_id,name,zone,weekday,start_min,enabled,n,m)
+      VALUES (1,1,'A','Asia/Seoul',2,600,true,1,1),(2,3,'B','UTC',2,600,true,1,1);
+    INSERT INTO member(id,study_id,nickname,joined_at,first_round,login_id,password_hash)
+      VALUES (1,1,'admin',0,1,'a','hash'),(2,1,'member',0,1,'b','hash'),(3,2,'admin',0,1,'c','hash');
     INSERT INTO session(token_hash,member_id,expires_at,platform)
       VALUES ('1',1,100000,'android'),('2',2,100000,'web'),('3',3,100000,'android');
-    INSERT INTO meeting(study_id,round_no,starts,ends,deadline,weekday,start_min,end_min,lead_min,minimum)
-      VALUES (1,1,85500,89100,84900,2,600,660,10,2),(2,1,85500,89100,84900,2,600,660,10,2);
+    INSERT INTO meeting(study_id,round_no,starts,weekday,start_min)
+      VALUES (1,1,86450,2,600),(2,1,86450,2,600);
     INSERT INTO participation(study_id,member_id,meeting_id,response,attended) VALUES(1,1,1,'yes',true);
     INSERT INTO rest(member_id,first_day,last_day) VALUES(2,'1970-01-02','1970-01-02');
     COMMIT;`);
@@ -75,21 +75,27 @@ test('R19, R20, R23 board, notifications and Android delivery', { skip: !connect
     const pref = { kind: 'reminder', enabled: false };
     assert.deepEqual((await act(3, 'PUT', 'preferences', pref)).data, { ...pref, version: 2 });
     await assert.rejects(act(3, 'PUT', 'preferences', pref), { status: 409 });
+    await runJobs(source, () => 86450 - 86401);
+    assert.equal((await source.query('SELECT id FROM notification')).rowCount, 0);
+    await runJobs(source, () => 86450 - 86400);
+    assert.equal((await source.query("SELECT FROM notification WHERE kind='unanswered'")).rowCount, 2);
     await Promise.all([runJobs(source, clock), runJobs(source, clock)]);
     const events = await source.query('SELECT member_id,kind FROM notification ORDER BY member_id');
     assert.deepEqual(events.rows, [
       { member_id: 1, kind: 'reminder' }, { member_id: 2, kind: 'unanswered' }, { member_id: 3, kind: 'unanswered' },
     ]);
     await transaction(async db => {
-      await db.query('UPDATE meeting SET revision=2 WHERE id=1');
+      await db.query('UPDATE meeting SET starts=starts+86400,revision=2 WHERE id=1');
       await notifyMeeting({ db, study: studies[0], now } as Context, 'changed', 1, '1:2');
     }, source);
     const inbox = (await act(1, 'GET', 'inbox')).data as { items: { kind: string, invalid: boolean }[] };
     assert.equal(inbox.items[0].kind, 'changed');
     assert.equal(inbox.items[1].invalid, true);
-    await runJobs(source, () => 85500);
-    assert.deepEqual((await source.query('SELECT deadline_count FROM meeting ORDER BY id')).rows,
-      [{ deadline_count: 1 }, { deadline_count: 0 }]);
+    await runJobs(source, () => 86449);
+    assert.equal((await source.query("SELECT FROM notification WHERE event_key='1:2' AND kind='unanswered'")).rowCount, 0);
+    await runJobs(source, () => 86450);
+    assert.deepEqual((await source.query(
+      "SELECT member_id FROM notification WHERE kind='unanswered' AND event_key='1:2'")).rows, [{ member_id: 2 }]);
   });
 
   await t.test('correction retires a warning without backfilling muted warnings or previews', async () => {
@@ -97,9 +103,9 @@ test('R19, R20, R23 board, notifications and Android delivery', { skip: !connect
     await transaction(async db => {
       await db.query('INSERT INTO participation(study_id,member_id,meeting_id,attended) VALUES(1,2,1,true)');
       const before = await notificationConditions(db, studies[0], now);
-      await db.query(`UPDATE meeting SET closed_at=85500,enabled=true,n=1,m=1,rule_epoch=1,decision='proceed' WHERE id=1`);
-      await db.query(`INSERT INTO meeting(study_id,round_no,starts,ends,deadline,weekday,start_min,end_min,lead_min,minimum)
-        VALUES (1,2,600000,603600,599400,2,600,660,10,2)`);
+      await db.query(`UPDATE meeting SET closed_at=86450,enabled=true,n=1,m=1,rule_epoch=1 WHERE id=1`);
+      await db.query(`INSERT INTO meeting(study_id,round_no,starts,weekday,start_min)
+        VALUES (1,2,600000,2,600)`);
       await reconcile(db, studies[0], now, 'meeting:1:4', before);
     }, source);
     for (const kind of ['warning', 'preview']) await act(2, 'PUT', 'preferences', { kind, enabled: true }, 2);

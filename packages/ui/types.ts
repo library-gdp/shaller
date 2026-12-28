@@ -7,6 +7,7 @@ export type Api = {
   send<T>(method: string, path: string, body?: object | FormData, version?: number, onProgress?: (percent: number) => void): Promise<T>;
   download(path: string, name: string): Promise<void>;
   open(url: string): Promise<void>;
+  share?(url: string): Promise<void>;
   copy(text: string): Promise<void>;
 };
 export type ScreenProps = Account & {
@@ -15,5 +16,4 @@ export type ScreenProps = Account & {
   go(page: ScreenProps['page'], id?: number): void;
   api: Api;
   refresh(): void;
-  onSelfReissue(version: number): Promise<void>;
 };

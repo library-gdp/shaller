@@ -3,7 +3,7 @@ import { pool, transaction } from '../db/index.ts';
 import { accounts } from './accounts.ts';
 import { ApiError, fail, responseJson, type Context, type Result } from './context.ts';
 import { lockStudy, member, seconds } from './credentials.ts';
-import { meetings, settleDeadline } from './meetings.ts';
+import { meetings } from './meetings.ts';
 import { clearSession, credentials, csrf, exchange, identify } from './sessions.ts';
 import { social } from './social.ts';
 
@@ -66,17 +66,17 @@ function failure(error: unknown): Response {
   return Response.json({ error: 'internal' }, { status: 500 });
 }
 
-type Audit = { time: number; study: number; actor: number; action: string; target: string | null };
+type Audit = { time: number; study: number; actor: number; action: string; target: string };
 
 function auditEntry(ctx: Context): Audit | undefined {
   if (!ctx.admin || ctx.request.method === 'GET') return;
-  const match = /^(study|studies|study\/invite|me|me\/rest|me\/leave|members\/\d+\/(?:expel|reissue)|meetings\/\d+\/(?:records\/\d+|close|decision)|posts\/[\da-f-]{36})$/i.exec(ctx.path);
+  const match = /^(study|study\/invite(?:\/rotate)?|me|me\/rest|me\/leave|members\/\d+\/(?:expel|recovery)|meetings\/\d+\/(?:records\/\d+|close|schedule)|posts\/[\da-f-]{36})$/i.exec(ctx.path);
   if (!match) return;
   const segments = ctx.path.split('/');
   const target = segments.length > 1 && ['members', 'meetings', 'posts'].includes(segments[0])
     ? segments[3] ?? segments[1] : String(segments[0] === 'me' ? ctx.me.id : ctx.study.id);
   return { time: ctx.now, study: ctx.study.id, actor: ctx.me.id,
-    action: ctx.request.method + ' ' + ctx.path, target: ctx.path === 'studies' ? null : target };
+    action: ctx.request.method + ' ' + ctx.path, target };
 }
 
 async function dispatch(request: Request, source: typeof pool, log: (event: Audit) => void) {
@@ -88,7 +88,8 @@ async function dispatch(request: Request, source: typeof pool, log: (event: Audi
   const auth = credentials(request);
   const body = await readBody(request, path);
   return transaction(async db => {
-    if (method === 'POST' && (path === 'sessions' || path === 'join' || path === 'links/preview')) {
+    if (method === 'POST' && (path === 'sessions' || path === 'join' || path === 'studies'
+        || path === 'invite/preview' || path === 'recovery/open' || path === 'recovery/finish')) {
       return exchange(db, request, auth, path, body);
     }
     const initial = await identify(db, auth, seconds());
@@ -98,32 +99,22 @@ async function dispatch(request: Request, source: typeof pool, log: (event: Audi
     const current = await identify(db, auth, now, true);
     if (current?.id !== initial.id) fail(401);
     const me = await member(db, study.id, current.id);
-    await settleDeadline(db, study.id, now);
-    await db.query('SAVEPOINT command');
-    try {
-      const ctx: Context = {
-        db, study, me, admin: study.admin_id === me.id, now, tokenHash: auth.tokenHash, request, path, body, query,
-        limit: page(query.get('limit'), 30, 1, 100), cursor: page(query.get('cursor'), 0, 0, Number.MAX_SAFE_INTEGER - 100),
-      };
-      const event = auditEntry(ctx);
-      if (event) log(event);
-      const expectedMember = request.headers.get('if-member');
-      if ((method !== 'GET' || expectedMember !== null) && expectedMember !== String(me.id)) {
-        fail(409, 'member_changed');
-      }
-      const result = await accounts(ctx) ?? await meetings(ctx) ?? await social(ctx) ?? fail(404);
-      const response = respond(ctx, result);
-      if (event && path === 'studies' && !(result instanceof Response)) {
-        event.target = String((result.data as { study: { id: number } }).study.id);
-      }
-      if (auth.platform === 'web' && (path === 'sessions/current' || path === 'me/leave')) {
-        response.headers.set('Set-Cookie', clearSession());
-      }
-      return response;
-    } catch (error) {
-      await db.query('ROLLBACK TO SAVEPOINT command');
-      return failure(error);
+    const ctx: Context = {
+      db, study, me, admin: study.admin_id === me.id, now, tokenHash: auth.tokenHash, request, path, body, query,
+      limit: page(query.get('limit'), 30, 1, 100), cursor: page(query.get('cursor'), 0, 0, Number.MAX_SAFE_INTEGER - 100),
+    };
+    const event = auditEntry(ctx);
+    if (event) log(event);
+    const expectedMember = request.headers.get('if-member');
+    if ((method !== 'GET' || expectedMember !== null) && expectedMember !== String(me.id)) {
+      fail(409, 'member_changed');
     }
+    const result = await accounts(ctx) ?? await meetings(ctx) ?? await social(ctx) ?? fail(404);
+    const response = respond(ctx, result);
+    if (auth.platform === 'web' && (path === 'sessions/current' || path === 'me/leave')) {
+      response.headers.set('Set-Cookie', clearSession());
+    }
+    return response;
   }, source);
 }
 

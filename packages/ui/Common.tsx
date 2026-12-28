@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { Copy } from 'lucide-react';
+import { Copy, Share2 } from 'lucide-react';
 import type { Api } from './types.ts';
 import type { Page } from '../contracts/common.ts';
 
@@ -32,14 +32,20 @@ export function useAction() {
     (busy || note) && <p role="status">{busy ? '처리 중…' : note}</p> };
 }
 
-export function LinkCopy({ api, link, personal = false }: { api: Api; link: string; personal?: boolean }) {
+export function LinkCopy({ api, link, recovery = false }: { api: Api; link: string; recovery?: boolean }) {
   const action = useAction();
+  const label = recovery ? '계정 복구 링크' : '초대 링크';
+  const share = api.share;
   return <div className="stack">
-    {personal && <p>이 링크를 가진 사람은 내 계정을 사용할 수 있어요. 지금 복사해서 안전한 곳에 보관하세요.</p>}
-    <input readOnly value={link} aria-label={personal ? '개인 링크' : '초대 링크'} onFocus={e => e.target.select()} />
-    <button type="button" disabled={action.busy} onClick={() => action.run(() => api.copy(link), '복사했어요.')}>
-      <Copy size={17}/>{personal ? '개인 링크' : '초대 링크'} 복사
-    </button>
+    <input readOnly value={link} aria-label={label} onFocus={e => e.target.select()} />
+    <div className="row">
+      <button type="button" disabled={action.busy} onClick={() => action.run(() => api.copy(link), '복사했어요.')}>
+        <Copy size={17}/>{label} 복사
+      </button>
+      {!recovery && share && <button type="button" disabled={action.busy} onClick={() => action.run(() => share(link))}>
+        <Share2 size={17}/>공유
+      </button>}
+    </div>
     {action.status}
   </div>;
 }

@@ -41,18 +41,18 @@ test('PostgreSQL study boundaries and atomic migrations', async t => {
     [{ name: '001_initial.sql' }]);
   assert.equal(leased, false);
   const study = (id: number, admin: number) => `
-    INSERT INTO study (id,admin_id,create_key,name,zone,weekday,start_min,end_min,lead_min,minimum,enabled,n,m)
-    VALUES (${id},${admin},'create-${id}','Study','Asia/Seoul',1,600,660,10,2,true,5,2)`;
+    INSERT INTO study (id,admin_id,name,zone,weekday,start_min,enabled,n,m)
+    VALUES (${id},${admin},'Study','Asia/Seoul',1,600,true,5,2)`;
   const meeting = (id: number, round: number) => `
-    INSERT INTO meeting (study_id,round_no,starts,ends,deadline,weekday,start_min,end_min,lead_min,minimum)
-    VALUES (${id},${round},1000,4600,400,1,600,660,10,2)`;
+    INSERT INTO meeting (study_id,round_no,starts,weekday,start_min)
+    VALUES (${id},${round},1000,1,600)`;
   const reject = (sql: string, code: string) => assert.rejects(db.query(sql), { code });
 
   await transaction(async client => {
     for (const id of [1, 2]) {
       await client.query(study(id, id));
-      await client.query(`INSERT INTO member (id,study_id,nickname,joined_at,first_round,personal_hash)
-                          VALUES ($1,$1,'name',100,1,$2)`, [id, Buffer.from('hash' + id)]);
+      await client.query(`INSERT INTO member (id,study_id,nickname,joined_at,first_round,login_id,password_hash)
+                          VALUES ($1,$1,'name',100,1,$2,'hash')`, [id, 'user' + id]);
       await client.query(meeting(id, 1));
     }
   }, pool);
@@ -66,6 +66,9 @@ test('PostgreSQL study boundaries and atomic migrations', async t => {
   await reject(meeting(1, 2), '23505');
   await reject("UPDATE member SET nickname = '   ' WHERE id = 1", '23514');
   await reject('UPDATE member SET study_id = 2 WHERE id = 1', '23514');
+  await reject("UPDATE member SET login_id = 'changed' WHERE id = 1", '23514');
+  await reject(`INSERT INTO member (study_id,nickname,joined_at,first_round,login_id,password_hash,id)
+                VALUES (2,'other',0,1,'user1','hash',42)`, '23505');
   await reject("INSERT INTO rest(member_id,first_day,last_day) VALUES(1,'2026-02-01','2026-01-31')", '23514');
   await reject('INSERT INTO participation (meeting_id, member_id, study_id) VALUES (1,2,1)', '23503');
   await reject('INSERT INTO participation (meeting_id, member_id, study_id) VALUES (1,2,2)', '23503');
