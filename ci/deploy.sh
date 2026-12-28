@@ -39,12 +39,13 @@ if grep -Fxq shaller-previous <<< "$names"; then
   exit 1
 fi
 
-# Prepare the replacement before stopping the current service.
-candidate=$(docker create --pull=never --init --restart unless-stopped \
-  --network app-services -p 443:443 --env-file "$PWD/server.env" \
-  --mount "type=bind,src=$PWD/secrets,dst=/run/shaller,readonly" \
-  -e PORT=443 -e TLS_CERT_PATH=/run/shaller/fullchain.pem \
-  -e TLS_KEY_PATH=/run/shaller/privkey.pem "$image")
+# Nginx Proxy Manager reaches shaller-web over app-services.
+options=(--pull=never --init --restart unless-stopped
+  --network app-services --env-file "$PWD/server.env" -e PORT=3000)
+if grep -Fxq 'GOOGLE_APPLICATION_CREDENTIALS=/run/shaller/firebase.json' server.env; then
+  options+=(--mount "type=bind,src=$PWD/secrets/firebase.json,dst=/run/shaller/firebase.json,readonly")
+fi
+candidate=$(docker create "${options[@]}" "$image")
 previous=false
 running=false
 rollback() {
@@ -64,13 +65,17 @@ fi
 docker rename "$candidate" shaller-web
 docker start "$candidate"
 for attempt in {1..20}; do
-  if curl --noproxy '*' -fsS --max-time 5 --resolve "${origin#https://}:443:127.0.0.1" \
-      "$origin/api/v1/csrf" | grep -q '"csrf"'; then
+  if docker exec "$candidate" node --input-type=module -e '
+    const response = await fetch("http://127.0.0.1:3000/api/v1/csrf", {
+      signal: AbortSignal.timeout(5000), redirect: "error"
+    });
+    if (!response.ok || !(await response.json()).csrf) process.exit(1);
+  ' 2>/dev/null; then
     trap - EXIT
     if [[ $previous == true ]]; then docker rm shaller-previous; fi
     exit 0
   fi
   sleep 2
 done
-echo 'Server HTTPS check failed' >&2
+echo 'Server HTTP check failed' >&2
 exit 1

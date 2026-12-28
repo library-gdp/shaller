@@ -26,19 +26,15 @@ case "$1" in
     ;;
   pull) [[ -f $DOCKER_CONFIG/logged-in && $FAIL != pull ]] ;;
   create) [[ $FAIL != create ]] || exit 1; echo candidate ;;
+  exec) [[ $2 == candidate && $3 == node && $* == *http://127.0.0.1:3000/api/v1/csrf* && $FAIL != probe ]] ;;
   ps) echo "$EXISTING" ;;
   inspect) echo true ;;
   rename|start|stop|rm) ;;
   *) echo "Unexpected command $*" >&2; exit 1 ;;
 esac
 MOCK
-cat > "$temp/curl" <<'MOCK'
-#!/usr/bin/env bash
-[[ $FAIL != probe ]] || exit 1
-echo '{"csrf":"ok"}'
-MOCK
 printf '#!/bin/sh\nexit 0\n' > "$temp/sleep"
-chmod +x "$temp"/{docker,curl,sleep}
+chmod +x "$temp"/{docker,sleep}
 
 grep -Fq "booleanParam(name: 'SNAPSHOT', defaultValue: false" Jenkinsfile
 grep -Fq "usernamePassword(credentialsId: 'gdp-docker-common-credentials'" Jenkinsfile
@@ -51,15 +47,19 @@ if grep -Fq "$DOCKERHUB_PASSWORD" "$temp/log" "$CALLS"; then exit 1; fi
 [[ -z $(ls -A "$TMPDIR") ]]
 grep -Fxq 'network inspect app-services' "$CALLS"
 grep -Fxq 'pull docker.io/example/server:latest' "$CALLS"
-grep -Eq '^create .* --network app-services -p 443:443 .* docker.io/example/server:latest$' "$CALLS"
+grep -Eq '^create .* --network app-services .* -e PORT=3000 docker.io/example/server:latest$' "$CALLS"
+if grep -Eq '^create .* (-[pP]|--publish|--mount|TLS_)' "$CALLS"; then exit 1; fi
 grep -Fxq 'start candidate' "$CALLS"
+grep -q '^exec candidate node ' "$CALLS"
 if grep -q 'previous' "$CALLS"; then exit 1; fi
 
 export EXISTING=shaller-web
+echo 'GOOGLE_APPLICATION_CREDENTIALS=/run/shaller/firebase.json' >> "$temp/server.env"
 : > "$CALLS"
 SHALLER_NETWORK=bridge bash ci/deploy.sh true
 grep -Fxq 'pull docker.io/example/server:latest-SNAPSHOT' "$CALLS"
 grep -Eq '^create .* --network app-services .* docker.io/example/server:latest-SNAPSHOT$' "$CALLS"
+grep -Fq -- "--mount type=bind,src=$temp/secrets/firebase.json,dst=/run/shaller/firebase.json,readonly" "$CALLS"
 grep -Fxq 'stop -t 60 shaller-previous' "$CALLS"
 grep -Fxq 'rm shaller-previous' "$CALLS"
 
@@ -86,5 +86,7 @@ if bash ci/deploy.sh invalid; then exit 1; fi
 if DOCKERHUB_REPOSITORY=other.registry/demo bash ci/deploy.sh false; then exit 1; fi
 if DOCKERHUB_USERNAME= bash ci/deploy.sh false; then exit 1; fi
 if DOCKERHUB_PASSWORD= bash ci/deploy.sh false; then exit 1; fi
+echo 'APP_ORIGIN=http://study.example' > "$temp/server.env"
+if bash ci/deploy.sh false; then exit 1; fi
 [[ ! -s $CALLS ]]
 echo 'Server deployment checks passed'

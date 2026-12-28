@@ -2,7 +2,11 @@
 
 ## HTTPS 운영
 
-Next.js 서버가 443 포트에서 인증서 체인을 직접 제시한다. 인증서와 개인 키는 공개 파일 경로 밖에 두고 서버 계정에 읽기 권한만 부여한다. 갱신 후 인증서와 키의 일치를 확인하고 서비스 관리자로 서버를 재시작한 뒤 외부에서 도메인과 만료일을 확인한다. 갱신 실패와 만료 임박 시 운영자에게 알린다. 요청 IP는 소켓의 상대 주소를 사용하고 클라이언트가 보낸 전달 헤더는 신뢰하지 않는다.
+기존 Nginx Proxy Manager에서 공개 도메인의 HTTPS 연결과 인증서 갱신을 관리한다. 프록시와 Shaller를 외부 Docker 네트워크 `app-services`에 연결한다. [Proxy Host 설정](https://nginxproxymanager.com/advanced-config/#best-practice-use-a-docker-network)에서 Scheme은 `http`, Forward Hostname / IP는 `shaller-web`, Forward Port는 `3000`으로 지정한다. Shaller의 포트는 호스트에 공개하지 않는다.
+
+[서버 설정](../../apps/web/README.md)의 `APP_ORIGIN`은 사용자가 접속하는 외부 HTTPS 주소로 유지한다. 로그인 시도 횟수를 클라이언트 IP별로 제한하려면 `TRUSTED_PROXY_IP`에 프록시의 고정 내부 IP를 지정하고 프록시가 `X-Real-IP`를 클라이언트 주소로 덮어쓰도록 한다. 설정한 프록시가 보낸 유효한 IP 하나만 사용한다. 그 외에는 소켓 주소를 사용하므로 프록시를 거친 사용자들이 같은 제한을 공유할 수 있다.
+
+Jenkins는 새 컨테이너 안에서 `http://127.0.0.1:3000/api/v1/csrf` 응답을 확인한다. 배포 후에는 외부에서 인증서와 로그인 동작을 별도로 확인한다.
 
 ## 신뢰 경계
 

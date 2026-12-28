@@ -1,5 +1,5 @@
-import { readFile } from 'node:fs/promises';
-import { createServer } from 'node:https';
+import { createServer } from 'node:http';
+import { isIP } from 'node:net';
 import { once } from 'node:events';
 import next from 'next';
 import { runJobs } from './src/server/jobs/index.ts';
@@ -23,28 +23,27 @@ export function schedule(job) {
   return () => clearInterval(timer);
 }
 
-export function directHandler(handle) {
+export function requestHandler(handle, trustedProxyIp) {
   return (req, res) => {
+    const peer = req.socket.remoteAddress;
+    const fromProxy = trustedProxyIp && (peer === trustedProxyIp || peer === '::ffff:' + trustedProxyIp);
+    const realIp = req.headers['x-real-ip'];
     for (const key of Object.keys(req.headers)) {
       if (key === 'forwarded' || key.startsWith('x-forwarded-') || key === 'x-real-ip') {
         delete req.headers[key];
       }
     }
-    req.headers['x-shaller-ip'] = req.socket.remoteAddress;
+    req.headers['x-shaller-ip'] = fromProxy && isIP(realIp) ? realIp : peer;
     res.setHeader('Referrer-Policy', 'no-referrer');
     return handle(req, res);
   };
 }
 
 if (import.meta.main) {
-  const { TLS_CERT_PATH, TLS_KEY_PATH, PORT = '443' } = process.env;
-  if (!TLS_CERT_PATH || !TLS_KEY_PATH) {
-    throw new Error('Set TLS_CERT_PATH and TLS_KEY_PATH');
-  }
-  const [cert, key] = await Promise.all([readFile(TLS_CERT_PATH), readFile(TLS_KEY_PATH)]);
+  const { PORT = '3000', TRUSTED_PROXY_IP } = process.env;
   const app = next({ dev: false, dir: import.meta.dirname });
   await app.prepare();
-  const server = createServer({ cert, key }, directHandler(app.getRequestHandler()));
+  const server = createServer(requestHandler(app.getRequestHandler(), TRUSTED_PROXY_IP));
   server.listen(Number(PORT));
   await once(server, 'listening');
   server.once('close', schedule(runJobs));

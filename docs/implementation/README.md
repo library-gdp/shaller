@@ -14,8 +14,9 @@
 
 ```mermaid
 flowchart LR
-    W["반응형 웹"] -->|HTTPS| B["Next.js · TLS 종료 · 정적 리소스 · /api · 타이머"]
-    A["Android"] -->|HTTPS /api| B
+    W["반응형 웹"] -->|HTTPS| P["Nginx Proxy Manager · TLS 종료"]
+    A["Android"] -->|HTTPS /api| P
+    P -->|HTTP · app-services| B["Next.js · 정적 리소스 · /api · 타이머"]
     B --> D["PostgreSQL"]
     B -->|HTTPS| F["FCM"]
     F -->|Android| A
@@ -24,20 +25,20 @@ flowchart LR
 | 선택안 | 대안과 선택 이유 | 대가 |
 | --- | --- | --- |
 | TypeScript, React 19, CSS 변수, Capacitor 8 | 개별 네이티브 UI보다 공통 폼·달력 검증이 쉽다 | 앱 링크, 파일, 푸시는 실제 기기별 시험 필요 |
-| Next.js App Router, Node.js 24 런타임, JSON Schema | 한 도메인에서 화면과 API를 제공하고 서버가 직접 HTTPS 연결을 받는다 | 인증서 갱신과 커스텀 서버 배포를 직접 관리 |
+| Next.js App Router, Node.js 24 런타임, JSON Schema | 기존 Nginx Proxy Manager를 통해 한 도메인에서 화면과 API를 제공한다 | 프록시와 서버 사이의 Docker 네트워크를 관리 |
 | PostgreSQL, SQL 마이그레이션 | 행 잠금으로 회차 변경 순서를 제어하고 자료와 메타데이터를 함께 커밋한다 | DB 운영과 파일 증가에 따른 백업 비용 |
 | Firebase Admin SDK, 앱의 Firebase Messaging | 서버의 푸시 전송 경로를 FCM 하나로 통일 | 기기 토큰 갱신 필요 |
 
 버전은 도입 후보이며 구현 시작 시 네이티브 빌드 호환성을 확인하고 잠금 파일로 고정한다.
 
-단일 VM에서 [Next.js 커스텀 서버](https://nextjs.org/docs/app/guides/custom-server)가 리버스 프록시 없이 TLS를 직접 종료한다. [HTTPS 리스너](https://nodejs.org/api/https.html#httpscreateserveroptions-requestlistener)는 모든 요청을 Next.js의 `getRequestHandler()`에 전달한다. Next.js가 페이지와 정적 리소스를 제공하고 `/api/v1` 아래의 동적 요청은 Route Handler가 처리한다. 모바일 앱은 공통 화면을 패키지에 포함하고 같은 HTTPS API를 호출한다.
+[Nginx Proxy Manager](operations.md#https-운영)가 외부 HTTPS 요청을 [Next.js 커스텀 서버](https://nextjs.org/docs/app/guides/custom-server)에 HTTP로 전달한다. Next.js가 페이지와 정적 리소스를 제공하고 `/api/v1` 아래의 동적 요청은 Route Handler가 처리한다. 모바일 앱은 공통 화면을 패키지에 포함하고 같은 HTTPS API를 호출한다.
 
 ## 서비스별 프로젝트 구조
 
 | 경로 | 책임과 의존 방향 |
 | --- | --- |
 | `packages/contracts` | 요청·응답 스키마와 오류 코드. 양쪽에서 참조하며 DB 모델을 노출하지 않는다 |
-| `apps/web/server.mjs` | TLS 인증서 로드, Next.js 준비, HTTPS 수신과 타이머 시작 |
+| `apps/web/server.mjs` | Next.js 준비, 내부 HTTP 요청 수신, 클라이언트 IP 확인과 타이머 시작 |
 | `apps/web/src/app/api/v1/**/route.ts` | 세션 확인, 입력 검증, 오류 변환 후 usecases 호출 |
 | `apps/web/src/server/usecases` | 권한, 트랜잭션과 이벤트 저장 조율. domain 함수와 db 쿼리 사용 |
 | `apps/web/src/server/domain` | membership, meeting, evaluation, board, notifications의 순수 규칙. HTTP·SQL 의존 없음 |
@@ -46,7 +47,7 @@ flowchart LR
 | `apps/web/src/app`, `apps/web/public` | 페이지에서 공통 화면과 브라우저 어댑터를 연결하고 공개 정적 파일 제공 |
 | `packages/ui` | 웹과 앱의 공통 화면, 테마, API 클라이언트와 플랫폼 인터페이스 |
 | `apps/mobile` | capacitor.config, android, src의 링크·키 저장소·다운로드·푸시 어댑터를 공통 화면에 연결 |
-| `tests`, `deploy` | 도메인·통합·Playwright 시험, TLS 및 서비스 설정, 백업 절차 |
+| `tests`, `ci` | 도메인·통합 시험, 서버 이미지 릴리스와 배포 검증 |
 
 ## API 경계
 

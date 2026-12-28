@@ -1,17 +1,20 @@
-# HTTPS API 실행
+# Shaller 웹 서버 실행
 
-저장소 루트에서 Node.js 24와 PostgreSQL을 사용한다. `npm ci` 후 아래 환경 변수를 설정하고 `npm run migrate`, 최초 운영자 등록, `npm run build`, `npm start` 순으로 실행한다. 인증서와 비밀은 저장소 밖에서 서버 계정에만 제공한다.
+저장소 루트에서 Node.js 24와 PostgreSQL을 사용한다. `npm ci` 후 아래 환경 변수를 설정하고 `npm run migrate`, 최초 운영자 등록, `npm run build`, `npm start` 순으로 실행한다.
+
+Shaller는 HTTP로 요청을 받는다. 운영 환경에서는 [Nginx Proxy Manager](../../docs/implementation/operations.md#https-운영)가 HTTPS를 처리하고 `app-services` 네트워크를 통해 `http://shaller-web:3000`으로 전달한다. Shaller 컨테이너에 인증서와 개인 키를 제공할 필요가 없다.
 
 | 변수 | 설명 |
 | --- | --- |
 | DATABASE_URL | PostgreSQL 연결 문자열 |
-| APP_ORIGIN | 링크 생성과 웹 요청 검증용 HTTPS 출처. 예시 `https://study.example` |
-| TLS_CERT_PATH, TLS_KEY_PATH, PORT | 인증서 체인, 개인 키 경로와 수신 포트. 기본 443 |
+| APP_ORIGIN | 링크 생성과 웹 요청 검증에 쓰는 외부 HTTPS 출처. 예시 `https://study.example` |
+| PORT | 내부 HTTP 수신 포트. 기본값과 Jenkins 배포 값은 `3000` |
+| TRUSTED_PROXY_IP | 선택 사항. 클라이언트별 로그인 시도를 구분하려면 Nginx Proxy Manager의 고정 내부 IP 하나를 지정한다. 생략 시 소켓 주소를 사용한다. |
 | ANDROID_ORIGIN | 앱 WebView에서 사용하는 출처 하나. 예시 `https://localhost`. 생략하면 CORS를 허용하지 않는다. |
 | SESSION_TTL_SECONDS | 세션 수명. 기본 2,592,000초 |
 | MATERIAL_DISK_PATH | PostgreSQL 디스크 잔량을 확인할 마운트 경로. 기본 현재 디렉터리 |
 | PUSH_TOKEN_KEY | 앱 푸시 토큰 암호화에 사용하는 32바이트 키의 Base64 문자열 |
-| GOOGLE_APPLICATION_CREDENTIALS | Firebase Admin SDK의 서비스 계정 자격 증명 파일 경로 |
+| GOOGLE_APPLICATION_CREDENTIALS | Firebase Admin SDK의 서비스 계정 파일 경로. Jenkins 배포에서 `/run/shaller/firebase.json`을 지정하면 `$SHALLER_DIR/secrets/firebase.json`만 읽기 전용으로 마운트한다. |
 | TEST_DATABASE_URL | 통합 시험 전용 PostgreSQL 연결 문자열. 스키마 생성 권한 필요 |
 
 ## 운영자 등록과 복구
