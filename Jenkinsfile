@@ -9,7 +9,10 @@ pipeline {
     stages {
         stage('Deploy server') {
             steps {
-                sh "bash ci/deploy.sh ${params.SNAPSHOT}"
+                withCredentials([usernamePassword(credentialsId: 'gdp-docker-common-credentials',
+                        usernameVariable: 'DOCKERHUB_USERNAME', passwordVariable: 'DOCKERHUB_PASSWORD')]) {
+                    sh "bash ci/deploy.sh ${params.SNAPSHOT}"
+                }
             }
         }
     }

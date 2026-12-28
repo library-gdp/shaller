@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+set +x
 set -euo pipefail
 
 case ${1:-} in
@@ -10,6 +11,8 @@ if [[ ! ${DOCKERHUB_REPOSITORY:-} =~ ^[a-z0-9_-]+/[a-z0-9][a-z0-9._-]*$ ]]; then
   echo 'Set DOCKERHUB_REPOSITORY to namespace/repository' >&2
   exit 1
 fi
+: "${DOCKERHUB_USERNAME:?}" "${DOCKERHUB_PASSWORD:?}"
+export -n DOCKERHUB_USERNAME DOCKERHUB_PASSWORD
 
 cd "${SHALLER_DIR:-/srv/shaller}"
 origin=$(sed -n 's/^APP_ORIGIN=//p' server.env)
@@ -19,7 +22,17 @@ origin=$(sed -n 's/^APP_ORIGIN=//p' server.env)
 docker network inspect app-services >/dev/null
 
 image="docker.io/$DOCKERHUB_REPOSITORY:$tag"
-docker pull "$image"
+(
+  DOCKER_CONFIG=$(mktemp -d)
+  export DOCKER_CONFIG
+  trap 'rm -rf "$DOCKER_CONFIG"' EXIT
+  # An explicit Hub entry prevents Docker from selecting a host credential helper.
+  printf '%s\n' '{"auths":{"https://index.docker.io/v1/":{}}}' > "$DOCKER_CONFIG/config.json"
+  printf '%s' "$DOCKERHUB_PASSWORD" | docker login --username "$DOCKERHUB_USERNAME" --password-stdin
+  docker pull "$image"
+)
+unset DOCKERHUB_USERNAME DOCKERHUB_PASSWORD
+
 names=$(docker ps -a --format '{{.Names}}')
 if grep -Fxq shaller-previous <<< "$names"; then
   echo 'Resolve the interrupted deployment first' >&2
