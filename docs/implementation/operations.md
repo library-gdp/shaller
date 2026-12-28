@@ -11,6 +11,32 @@
 
 Jenkins는 새 컨테이너 안에서 `http://127.0.0.1:31765/api/v1/csrf` 응답을 확인한다. 이 검사는 DB 연결을 확인하지 않으므로 배포 후 외부에서 인증서와 로그인 동작을 별도로 확인한다.
 
+## 배포 호스트의 server.env 접근 권한
+
+[배포 스크립트](../../ci/deploy.sh)와 Docker CLI의 `--env-file`은 모두 **배포 호스트에서 스크립트를 실행하는 Linux 계정**으로 `server.env`를 읽는다. 이 계정에 상위 디렉터리의 탐색 권한(`x`)과 파일 읽기 권한(`r`)이 필요하다. Jenkins가 호스트에서 직접 실행하면 에이전트 계정이 해당한다. 빌드 시작자와 실행 계정은 다를 수 있다.
+
+`Cannot read` 또는 `sed: can't read server.env: Permission denied`로 중단되면 다음 순서로 확인한다. 이 단계에서는 기존 컨테이너를 중지하지 않는다.
+
+1. 오류 로그의 `user`, `uid`와 경로를 확인한다. 이전 스크립트라면 같은 배포 셸에서 `id -un`과 `SHALLER_DIR`을 확인한다. 기본 경로는 `/srv/shaller/server.env`다.
+2. 호스트에서 아래 예시의 계정과 경로를 실제 값으로 바꾼다. 파일 내용을 출력하지 않고 경로별 소유권, 접근 제어 목록(ACL)과 읽기 가능 여부를 확인한다.
+
+```sh
+deploy_user=jenkins-agent
+env_file=/srv/shaller/server.env
+sudo namei -l "$env_file"
+sudo getfacl -p "$env_file"
+sudo -u "$deploy_user" -- test -r "$env_file" && echo readable
+```
+
+디렉터리에 이미 진입할 수 있고 관리자가 소유한 `0600` 파일에 기존 확장 ACL이 없다면, [setfacl](https://man7.org/linux/man-pages/man1/setfacl.1.html)로 해당 계정에만 읽기 권한을 추가한다. 기존 ACL이 있으면 마스크 재계산이 다른 계정에 미치는 영향도 확인한다.
+
+```sh
+sudo setfacl -m "u:$deploy_user:r--" "$env_file"
+sudo -u "$deploy_user" -- sh -c ': < "$1"' sh "$env_file" && echo readable
+```
+
+`readable`을 확인한 뒤 같은 매개변수로 배포를 재실행한다. 파일 교체 시에도 이 권한을 유지한다. 파일을 모든 사용자에게 공개하거나 배포 스크립트 전체를 `sudo`로 실행하지 않는다.
+
 ## 신뢰 경계
 
 - 공개 가입은 초대 비밀이 필요하다. 초기화 CLI는 빈 DB에 첫 스터디를 만든다. 이후에는 운영자만 [스터디 생성 명령](data.md)을 실행할 수 있다. 새 운영자 개인 링크는 성공 직후 한 번만 제공한다. 운영자는 S7에서 교체 가능한 다회용 초대를 발급한다. 초대, 개인 링크, 세션은 용도별 독립적인 32바이트 난수로 만들고 SHA-256 해시만 대조한다. 개인 링크는 재사용 가능하므로 보유자가 계정을 사용할 수 있다는 위험을 보관 화면에 알린다.

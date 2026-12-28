@@ -40,6 +40,7 @@ check_server() {
   grep -Fxq 'network inspect app-services shaller-net' "$CALLS"
   grep -Fxq "pull docker.io/example/server:$1" "$CALLS"
   grep -Eq '^create .* --network app-services --network shaller-net .* -e PORT=31765 ' "$CALLS"
+  grep -Fq -- "--env-file $SHALLER_DIR/server.env " "$CALLS"
   grep -Eq "^create .* docker[.]io/example/server:$1$" "$CALLS"
   if grep -Eq '^create (.* )?(-[pP]|--publish|TLS_)' "$CALLS"; then exit 1; fi
   grep -Fxq 'rename candidate shaller-server' "$CALLS"
@@ -109,4 +110,34 @@ if DOCKERHUB_PASSWORD= bash ci/deploy.sh false; then exit 1; fi
 echo 'APP_ORIGIN=http://study.example' > "$temp/server.env"
 if bash ci/deploy.sh false; then exit 1; fi
 [[ ! -s $CALLS ]]
+
+check_access_failure() {
+  local expected=$1 user
+  user=$(id -un 2>/dev/null) || user=unknown
+  shift
+  if env "$@" bash -x ci/deploy.sh true > "$temp/log" 2>&1; then exit 1; fi
+  grep -Fq "$expected" "$temp/log"
+  grep -Fq "user=$user, uid=$EUID" "$temp/log"
+  if grep -Fq -e "$DOCKERHUB_PASSWORD" -e 'private-value' "$temp/log"; then exit 1; fi
+  [[ ! -s $CALLS ]]
+}
+
+SHALLER_DIR="$temp/deploy host"
+env_file="$SHALLER_DIR/server.env"
+check_access_failure "Cannot enter $SHALLER_DIR"
+mkdir "$SHALLER_DIR"
+check_access_failure "Expected a regular file at $env_file"
+printf 'APP_ORIGIN=https://study.example\nDATABASE_URL=private-value\n' > "$env_file"
+chmod 000 "$env_file"
+# Root can still read mode 000 in some environments.
+if [[ ! -r $env_file ]]; then check_access_failure "Cannot read $env_file"; fi
+chmod 400 "$env_file"
+
+# A read error during the Firebase check must also stop before Docker.
+mkdir "$temp/fail"
+printf '#!/bin/sh\nexit 2\n' > "$temp/fail/grep"
+chmod +x "$temp/fail/grep"
+check_access_failure "Cannot read $env_file" PATH="$temp/fail:$PATH"
+bash ci/deploy.sh true
+check_server latest-SNAPSHOT
 echo 'Server deployment checks passed'

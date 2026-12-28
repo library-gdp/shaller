@@ -14,9 +14,32 @@ fi
 : "${DOCKERHUB_USERNAME:?}" "${DOCKERHUB_PASSWORD:?}"
 export -n DOCKERHUB_USERNAME DOCKERHUB_PASSWORD
 
-cd "${SHALLER_DIR:-/srv/shaller}"
-origin=$(sed -n 's/^APP_ORIGIN=//p' server.env)
+access_error() {
+  local user
+  user=$(id -un 2>/dev/null) || user=unknown
+  printf '%s (user=%s, uid=%s). Check SHALLER_DIR and host permissions. See docs/implementation/operations.md.\n' \
+    "$1" "$user" "$EUID" >&2
+  exit 1
+}
+
+deploy_dir=${SHALLER_DIR:-/srv/shaller}
+cd -- "$deploy_dir" || access_error "Cannot enter $deploy_dir"
+env_file="$PWD/server.env"
+[[ -f "$env_file" ]] || access_error "Expected a regular file at $env_file"
+if [[ ! -r "$env_file" ]] || ! origin=$(sed -n 's/^APP_ORIGIN=//p' "$env_file"); then
+  access_error "Cannot read $env_file"
+fi
 [[ $origin =~ ^https://[a-z0-9.-]+$ ]] || { echo 'Invalid APP_ORIGIN in server.env' >&2; exit 1; }
+
+options=(--pull=never --init --restart unless-stopped
+  --network app-services --network shaller-net
+  --env-file "$env_file" -e PORT=31765)
+if grep -Fxq 'GOOGLE_APPLICATION_CREDENTIALS=/run/shaller/firebase.json' "$env_file"; then
+  options+=(--mount "type=bind,src=$PWD/secrets/firebase.json,dst=/run/shaller/firebase.json,readonly")
+elif [[ $? -ne 1 ]]; then
+  # Only status 1 means that the optional Firebase setting is absent.
+  access_error "Cannot read $env_file"
+fi
 
 # The host manages the proxy and database networks.
 docker network inspect app-services shaller-net >/dev/null
@@ -50,12 +73,6 @@ if grep -Fxq shaller-web <<< "$names"; then
   current=shaller-web
 fi
 
-options=(--pull=never --init --restart unless-stopped
-  --network app-services --network shaller-net
-  --env-file "$PWD/server.env" -e PORT=31765)
-if grep -Fxq 'GOOGLE_APPLICATION_CREDENTIALS=/run/shaller/firebase.json' server.env; then
-  options+=(--mount "type=bind,src=$PWD/secrets/firebase.json,dst=/run/shaller/firebase.json,readonly")
-fi
 candidate=$(docker create "${options[@]}" "$image")
 previous=false
 running=false
