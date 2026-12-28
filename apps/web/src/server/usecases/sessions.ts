@@ -1,9 +1,10 @@
-import { settleDeadline } from './meetings.ts';
+import { createStudy } from './accounts.ts';
+import { finishRecovery, openRecovery } from './recovery.ts';
 import type { PoolClient } from 'pg';
 import { accountSchemas } from '../../../../../packages/contracts/accounts.ts';
 import { sessionSchemas } from '../../../../../packages/contracts/responses.ts';
 import { fail, responseJson, validate } from './context.ts';
-import { digest, link, member, memberFields, origin, seconds, secret } from './credentials.ts';
+import { digest, hashPassword, lockStudy, member, memberFields, origin, seconds, secret, verifyPassword } from './credentials.ts';
 import { notifyJoined } from './social.ts';
 
 const cookieName = '__Host-shaller';
@@ -65,54 +66,61 @@ function throttle(key: string, maximum: number) {
   attempts.set(key, count + 1);
 }
 
-export type Exchange = 'join' | 'sessions' | 'links/preview';
+async function login(db: PoolClient, id: string, password: string) {
+  throttle('login:' + digest(id).toString('hex'), 10);
+  const { rows: [account] } = await db.query(
+    "SELECT id, study_id, password_hash FROM member WHERE login_id=$1 AND status='active'", [id]);
+  if (!await verifyPassword(password, account?.password_hash)) fail(401, 'invalid_credentials');
+  // A reset or departure can commit while we verify the password.
+  await lockStudy(db, account.study_id);
+  const current = await db.query(
+    "SELECT FROM member WHERE id=$1 AND password_hash=$2 AND status='active'", [account.id, account.password_hash]);
+  if (!current.rowCount) fail(401, 'invalid_credentials');
+  return member(db, account.study_id, account.id);
+}
+
+async function join(db: PoolClient, body: Record<string, unknown>) {
+  const hash = await hashPassword(body.password as string);
+  const { rows: [study] } = await db.query('SELECT id FROM study WHERE invite_code=$1 FOR UPDATE', [body.secret]);
+  if (!study) fail(422, 'invalid_link');
+  const now = seconds();
+  const { rows } = await db.query(`
+    INSERT INTO member(study_id,nickname,joined_at,first_round,login_id,password_hash)
+    SELECT study_id,$2,$3,round_no,$4,$5 FROM meeting WHERE study_id=$1 AND closed_at IS NULL
+    ON CONFLICT (login_id) DO NOTHING RETURNING ` + memberFields,
+  [study.id, body.nickname, now, body.login_id, hash]);
+  const me = rows[0] ?? fail(409, 'id_taken');
+  await notifyJoined(db, study.id, me.id, now);
+  return me;
+}
+
+export type Exchange = 'studies' | 'join' | 'sessions' | 'invite/preview' | 'recovery/open' | 'recovery/finish';
 
 export async function exchange(db: PoolClient, request: Request, auth: Credentials,
                                path: Exchange, body: Record<string, unknown>) {
   throttle('ip:' + request.headers.get('x-shaller-ip'), 120);
-  if (typeof body.secret !== 'string' || !/^[\w-]{43}$/.test(body.secret)) fail(422, 'invalid_link');
-  const hash = digest(body.secret);
-  throttle(hash.toString('hex'), 60);
-  validate(accountSchemas[path], body);
-  const invite = path === 'join' || body.kind === 'invite';
-  const { rows: [target] } = await db.query<{ study_id: number; id?: number }>(invite
-    ? 'SELECT id AS study_id FROM study WHERE invite_hash=$1 FOR UPDATE'
-    : `SELECT m.study_id,m.id FROM member m JOIN study s ON s.id=m.study_id
-       WHERE m.personal_hash=$1 AND m.status='active' FOR UPDATE OF s`, [hash]);
-  // A personal link may have been revoked while waiting on the study row.
-  const valid = !!target && (invite || !!(await db.query(
-    'SELECT FROM member WHERE id=$1 AND personal_hash=$2', [target.id, hash])).rowCount);
-  const now = seconds();
-  const prior = await identify(db, auth, now);
-  const same = !!prior && valid && (invite ? prior.study_id === target.study_id : prior.id === target.id);
-  if (path === 'links/preview') return responseJson(sessionSchemas.preview, { valid, same });
-  if (!valid) fail(422, 'invalid_link');
-  if (invite && same) fail(409, 'already_joined');
-
-  const personal = invite ? secret() : undefined;
-  let me;
-  if (personal) {
-    await settleDeadline(db, target.study_id, now);
-    const { rows } = await db.query(`
-      INSERT INTO member(study_id,nickname,joined_at,first_round,personal_hash)
-      SELECT study_id,$2,$3,round_no,$4 FROM meeting WHERE study_id=$1 AND closed_at IS NULL
-      RETURNING ` + memberFields, [target.study_id, body.nickname, now, digest(personal)]);
-    me = rows[0];
-    await notifyJoined(db, target.study_id, me.id, now);
-  } else {
-    me = await member(db, target.study_id, target.id!);
+  if (path !== 'studies') validate(accountSchemas[path], body);
+  const value = body.secret ?? body.reset_token;
+  if (typeof value === 'string') throttle(digest(value).toString('hex'), 60);
+  if (path === 'invite/preview') {
+    const result = await db.query('SELECT FROM study WHERE invite_code=$1', [body.secret]);
+    return responseJson(sessionSchemas.preview, { valid: !!result.rowCount });
   }
+  if (path === 'recovery/open') return openRecovery(db, body.secret as string);
+  if (path === 'recovery/finish') return finishRecovery(db, body.reset_token as string, body.password as string | undefined);
+  if (await identify(db, auth, seconds())) fail(409, 'already_logged_in');
+  const me = path === 'studies' ? (await createStudy(db, body, seconds())).me
+    : path === 'join' ? await join(db, body)
+    : await login(db, body.login_id as string, body.password as string);
+  const now = seconds();
   const ttl = Number(process.env.SESSION_TTL_SECONDS ?? 2592000);
   if (!Number.isSafeInteger(ttl + now) || ttl <= 0) throw new Error('Invalid session TTL');
   const token = secret();
   const expires_at = now + ttl;
-  if (auth.tokenHash) await db.query('DELETE FROM session WHERE token_hash=$1 AND platform=$2',
-    [auth.tokenHash, auth.platform]);
   await db.query('INSERT INTO session(token_hash,member_id,expires_at,platform) VALUES ($1,$2,$3,$4)',
     [digest(token), me.id, expires_at, auth.platform]);
   const android = auth.platform === 'android';
-  return responseJson(sessionSchemas[android ? 'android' : 'web'][path], {
+  return responseJson(sessionSchemas[android ? 'android' : 'web'], {
     me, expires_at, ...(android && { token }),
-    ...(personal && { personal_link: link('personal', personal) }),
   }, { status: 201, headers: android ? {} : { 'Set-Cookie': cookie(cookieName, token, ttl) } });
 }

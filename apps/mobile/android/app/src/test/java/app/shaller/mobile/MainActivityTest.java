@@ -1,6 +1,7 @@
 package app.shaller.mobile;
 
 import static org.junit.Assert.*;
+import static org.robolectric.Shadows.shadowOf;
 
 import android.content.Intent;
 import android.content.pm.PackageInfo;
@@ -9,6 +10,8 @@ import android.graphics.Canvas;
 import android.net.Uri;
 import android.view.View;
 import android.webkit.WebView;
+import com.getcapacitor.JSObject;
+import com.getcapacitor.PluginCall;
 import java.io.File;
 import java.io.FileOutputStream;
 import org.junit.Test;
@@ -25,22 +28,54 @@ import org.robolectric.shadows.ShadowWebView;
 public class MainActivityTest {
     @Test public void acceptsOnlyConfiguredFragmentLinksAndInboxIds() {
         String token = "a".repeat(43);
-        String suffix = "/#personal=" + token;
+        String suffix = "/#recovery=" + token;
         assertTrue(DevicePlugin.validLink(BuildConfig.ORIGIN + suffix));
         assertTrue(DevicePlugin.validLink(BuildConfig.ORIGIN + "/#invite=" + token));
         assertFalse(DevicePlugin.validLink(BuildConfig.ORIGIN + ".evil.example" + suffix));
-        assertFalse(DevicePlugin.validLink(BuildConfig.ORIGIN + "/?personal=" + token));
+        assertFalse(DevicePlugin.validLink(BuildConfig.ORIGIN + "/?recovery=" + token));
         assertFalse(DevicePlugin.validLink(BuildConfig.ORIGIN + suffix + "x"));
         assertTrue(PushService.validId("123"));
         assertFalse(PushService.validId("-1"));
         assertFalse(PushService.validId("/members/12"));
     }
 
-    @Test public void coldStartDiscardsLaunchSecretAndLoadsLocalApp() throws Exception {
+    private static void configureWebView() {
         PackageInfo provider = new PackageInfo();
         provider.packageName = "com.google.android.webview";
         provider.versionName = "139.0.0";
         ShadowWebView.setCurrentWebViewPackage(provider);
+    }
+
+    @Test public void sharesTheSameInvitationButNeverARecoveryLink() {
+        configureWebView();
+        try (var controller = Robolectric.buildActivity(MainActivity.class).setup()) {
+            MainActivity activity = controller.get();
+            DevicePlugin plugin = (DevicePlugin) activity.getBridge().getPlugin("Device").getInstance();
+            String token = "a".repeat(43);
+            String invite = BuildConfig.ORIGIN + "/#invite=" + token;
+            for (int i = 0; i < 2; i++) {
+                plugin.share(new PluginCall(null, "Device", "1", "share", new JSObject().put("url", invite)) {
+                    @Override public void resolve() {}
+                    @Override public void reject(String message) { fail(message); }
+                });
+                Intent chooser = shadowOf(activity).getNextStartedActivity();
+                assertEquals(Intent.ACTION_CHOOSER, chooser.getAction());
+                Intent send = chooser.getParcelableExtra(Intent.EXTRA_INTENT, Intent.class);
+                assertEquals(Intent.ACTION_SEND, send.getAction());
+                assertEquals("text/plain", send.getType());
+                assertEquals(invite, send.getStringExtra(Intent.EXTRA_TEXT));
+            }
+            JSObject data = new JSObject().put("url", BuildConfig.ORIGIN + "/#recovery=" + token);
+            plugin.share(new PluginCall(null, "Device", "2", "share", data) {
+                @Override public void resolve() { fail("Recovery links must not be shared as invitations"); }
+                @Override public void reject(String message) {}
+            });
+            assertNull(shadowOf(activity).getNextStartedActivity());
+        }
+    }
+
+    @Test public void coldStartDiscardsLaunchSecretAndLoadsLocalApp() throws Exception {
+        configureWebView();
         Uri link = Uri.parse(BuildConfig.ORIGIN + "/#invite=" + "b".repeat(43));
         try (var controller = Robolectric.buildActivity(MainActivity.class,
                 new Intent(Intent.ACTION_VIEW, link)).setup()) {

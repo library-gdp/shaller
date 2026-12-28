@@ -8,6 +8,7 @@ interface Device extends Plugin {
   push(): Promise<{ enabled: boolean }>;
   save(options: { name: string; content: string }): Promise<void>;
   open(options: { url: string }): Promise<void>;
+  share(options: { url: string }): Promise<void>;
   copy(options: { text: string }): Promise<void>;
 }
 
@@ -38,6 +39,7 @@ export async function android(): Promise<Platform> {
       await device.save({ name, content });
     },
     open: url => device.open({ url }),
+    share: url => device.share({ url }),
     copy: text => device.copy({ text }),
   };
 }

@@ -45,9 +45,7 @@ export default function Records({ round, api, admin, me, go, run }: RoundProps) 
         </td>)}
       </tr>)}</tbody>
     </table>
-    {open && admin && (round.decision === 'required'
-      ? <p>인원 미달에 대한 결정을 먼저 내려 주세요.</p>
-      : confirm !== round.version
+    {open && admin && (confirm !== round.version
         ? <button onClick={() => setConfirm(round.version)}>회차 종료</button>
         : <div className="ac-entry stack">
           <strong>{round.round_no}회차를 종료할까요?</strong>

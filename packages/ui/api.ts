@@ -2,7 +2,7 @@ import type { Platform } from './platform.ts';
 import type { Api } from './types.ts';
 
 const messages: Record<number, string> = {
-  401: '접속이 만료됐어요. 개인 링크를 다시 열어 주세요.',
+  401: '접속이 만료됐어요. 다시 로그인해 주세요.',
   403: '권한이 없어요. 접속 상태를 확인해 주세요.',
   404: '대상을 찾을 수 없어요.',
   409: '다른 변경이 있어요. 최신 내용을 확인한 뒤 다시 시도해 주세요.',
@@ -12,10 +12,10 @@ const messages: Record<number, string> = {
   500: '서버에서 처리하지 못했어요. 잠시 후 다시 시도해 주세요.',
 };
 const details: Record<string, string> = {
-  already_joined: '이미 가입했어요. 기존 스터디로 돌아가 주세요.',
-  invalid_link: '유효하지 않은 링크예요. 운영자에게 새 링크를 요청해 주세요.',
-  already_created: '이미 만든 스터디예요. 개인 링크를 잃었다면 서버 관리자에게 문의해 주세요.',
-  decision_required: '종료하기 전에 진행 여부를 결정해 주세요.',
+  already_logged_in: '이미 로그인되어 있어요. 처음으로 돌아가 주세요.',
+  invalid_link: '유효하지 않거나 만료된 링크예요. 새 링크를 요청해 주세요.',
+  invalid_credentials: 'ID 또는 비밀번호가 올바르지 않아요.',
+  id_taken: '이미 사용 중인 ID예요. 기존 계정으로 로그인하거나 다른 ID를 입력하세요.',
 };
 
 export function failure(status: number, code = '') {
@@ -23,7 +23,7 @@ export function failure(status: number, code = '') {
 }
 
 export function accessLink(url: string) {
-  const match = /^#(invite|personal)=([\w-]{43})$/.exec(new URL(url).hash);
+  const match = /^#(invite|recovery)=([\w-]{43})$/.exec(new URL(url).hash);
   return match ? { kind: match[1], secret: match[2] } : null;
 }
 
@@ -109,6 +109,11 @@ export function client(platform?: Platform, member?: number, active = () => true
       if (platform) return platform.open(url);
       window.open(url, '_blank', 'noopener,noreferrer');
     },
+    share: platform ? platform.share : typeof navigator.share === 'function' ? async url => {
+      check();
+      try { await navigator.share({ url }); }
+      catch (error) { if (!(error instanceof DOMException && error.name === 'AbortError')) throw error; }
+    } : undefined,
     async copy(text) {
       check();
       if (platform) return platform.copy(text);

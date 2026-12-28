@@ -1,20 +1,20 @@
 import { meetingSchemas as schemas } from '../../../../../packages/contracts/meetings.ts';
 import type { PoolClient } from 'pg';
 import {
-  assessDeadline, canRecord, canSignUp, closeMeeting, decide, newMeeting, type Decision, type Meeting,
+  canRecord, canSignUp, closeMeeting, reschedule, newMeeting, type ScheduleChange, type Meeting,
 } from '../domain/meeting.ts';
 import { fail, match, validate, type Context, type Result, type Study } from './context.ts';
 import { attach, download } from './materials.ts';
-import { currentCount, detail, listing, numericId, type Row } from './meeting-queries.ts';
+import { detail, listing, numericId, type Row } from './meeting-queries.ts';
 import { notificationConditions, notifyMeeting, reconcile } from './social.ts';
 
 export { evaluation } from './meeting-queries.ts';
 
 async function insert(db: PoolClient, studyId: number, m: Meeting) {
   const { rows: [row] } = await db.query<Meeting & { id: number; version: number }>(
-    `INSERT INTO meeting (study_id,round_no,starts,ends,deadline,weekday,start_min,end_min,lead_min,minimum)
-     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10) RETURNING *`,
-    [studyId, m.round_no, m.starts, m.ends, m.deadline, m.weekday, m.start_min, m.end_min, m.lead_min, m.minimum]);
+    `INSERT INTO meeting (study_id,round_no,starts,weekday,start_min)
+     VALUES ($1,$2,$3,$4,$5) RETURNING *`,
+    [studyId, m.round_no, m.starts, m.weekday, m.start_min]);
   return row;
 }
 
@@ -22,53 +22,38 @@ export function insertMeeting(db: PoolClient, study: Study, after: number, round
   return insert(db, study.id, newMeeting(study, after, roundNo));
 }
 
-// Caller holds the study lock. Run before the command savepoint so conflicts retain the snapshot.
-export async function settleDeadline(db: PoolClient, studyId: number, now: number) {
-  const { rows: [row] } = await db.query<Row>(
-    `SELECT m.*, ${currentCount} FROM meeting m
-     WHERE study_id=$1 AND closed_at IS NULL AND decision='pending' AND deadline<=$2`, [studyId, now]);
-  if (!row) return;
-  const snapshot = assessDeadline(row, now, row.current_count);
-  await db.query('UPDATE meeting SET deadline_count=$2,decision=$3 WHERE id=$1',
-    [row.id, snapshot.deadline_count, snapshot.decision]);
-}
-
 async function changeSchedule(ctx: Context, meeting: Row) {
-  const { body, study, db, now } = ctx;
-  let action: Decision;
+  const { body, study, db } = ctx;
+  let action: ScheduleChange;
   if (body.kind === 'change') {
     validate(schemas.change, body);
     const { rows: [prior] } = await db.query(
       'SELECT starts FROM meeting WHERE study_id=$1 AND round_no=$2', [study.id, meeting.round_no - 1]);
-    action = { kind: 'change', starts: body.starts as number, ends: body.ends as number,
+    action = { kind: 'change', starts: body.starts as number,
       previousStarts: prior?.starts ?? null };
   } else {
-    validate(schemas.decision, body);
-    if (body.kind === 'proceed' && meeting.decision !== 'required') fail(409);
-    action = { kind: body.kind as 'proceed' | 'carry' };
+    validate(schemas.carry, body);
+    action = { kind: 'carry' };
   }
   let result;
   try {
-    result = decide(meeting, study.zone, action, now, meeting.current_count);
+    result = reschedule(meeting, study.zone, action);
   } catch (error) {
     if (error instanceof RangeError) fail(422);
     throw error;
   }
-  const { starts, ends, deadline, revision, decision, deadline_count } = result.meeting;
-  await db.query(
-    `UPDATE meeting SET starts=$2,ends=$3,deadline=$4,revision=$5,decision=$6,deadline_count=$7 WHERE id=$1`,
-    [meeting.id, starts, ends, deadline, revision, decision, deadline_count]);
+  const { starts, revision } = result;
+  await db.query('UPDATE meeting SET starts=$2,revision=$3 WHERE id=$1', [meeting.id, starts, revision]);
   if (result.resetResponses) {
     await db.query('UPDATE participation SET response=NULL WHERE meeting_id=$1 AND response IS NOT NULL', [meeting.id]);
   }
-  if (meeting.revision !== revision) await notifyMeeting(ctx, 'changed', meeting.id, `${meeting.id}:${revision}`);
+  await notifyMeeting(ctx, 'changed', meeting.id, `${meeting.id}:${revision}`);
 }
 
 async function close(ctx: Context, meeting: Row) {
   const { db, study, now } = ctx;
   validate(schemas.close, ctx.body);
-  if (meeting.decision === 'required') fail(409, 'decision_required');
-  const result = closeMeeting(meeting, study, now, meeting.current_count);
+  const result = closeMeeting(meeting, study, now);
   const { closed_at, enabled, n, m, rule_epoch } = result.closed;
   const before = await notificationConditions(db, study, now);
   const { rows: [closed] } = await db.query(
@@ -128,21 +113,21 @@ export async function meetings(ctx: Context): Promise<Result | undefined> {
     if (read) return { data: await detail(ctx, read[1] === 'current' ? null : numericId(read[1])) };
     return listing(ctx);
   }
-  const write = /^meetings\/(\d+)\/(response|signup|records\/(\d+)|decision|close|materials)$/.exec(path);
+  const write = /^meetings\/(\d+)\/(response|signup|records\/(\d+)|schedule|close|materials)$/.exec(path);
   if (!write) return;
   const [, rawId, action, target] = write;
   const method = target || action === 'response' || action === 'signup' ? 'PUT' : 'POST';
   if (request.method !== method) return;
   const id = numericId(rawId);
   const { rows: [meeting] } = await db.query<Row>(
-    `SELECT m.*, ${currentCount} FROM meeting m WHERE id=$1 AND study_id=$2`, [id, study.id]);
+    `SELECT * FROM meeting WHERE id=$1 AND study_id=$2`, [id, study.id]);
   if (!meeting) fail(404);
   if (action === 'materials') return attach(ctx, meeting);
-  if ((action === 'decision' || action === 'close') && !ctx.admin) fail(403);
+  if ((action === 'schedule' || action === 'close') && !ctx.admin) fail(403);
   match(ctx, meeting.version);
   if (!target && meeting.closed_at !== null) fail(409);
   if (action === 'close') return close(ctx, meeting);
-  if (action === 'decision') await changeSchedule(ctx, meeting);
+  if (action === 'schedule') await changeSchedule(ctx, meeting);
   else await participate(ctx, meeting, action, target);
   return { data: await detail(ctx, id) };
 }

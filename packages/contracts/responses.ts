@@ -6,9 +6,6 @@ export type Schedule = {
   name: string;
   weekday: number;
   start_min: number;
-  end_min: number;
-  lead_min: number;
-  minimum: number;
   enabled: boolean;
   n: number;
   m: number;
@@ -38,23 +35,23 @@ const member = fields({
   first_round: integer, excluded_from: nullable(integer),
 } satisfies Record<keyof Member, object>);
 const roster = fields({ ...member.properties, resting: flag });
-const personal_link = { type: 'string', pattern: '^https://[^/]+/#personal=[\\w-]{43}$' };
-const token = accountSchemas.sessions.properties.secret;
+const token = accountSchemas.join.properties.secret;
 const session = { me: member, expires_at: integer };
+const invite = { type: 'string', pattern: '^https://[^/]+/#invite=[\\w-]{43}$' };
+const invitation = fields({ invite_link: invite, version: integer });
 
 export const sessionSchemas = {
   csrf: fields({ csrf: token }),
-  preview: fields({ valid: flag, same: flag }),
-  web: { sessions: fields(session), join: fields({ ...session, personal_link }) },
-  android: { sessions: fields({ ...session, token }), join: fields({ ...session, personal_link, token }) },
+  preview: fields({ valid: flag }),
+  recovery: fields({ login_id: accountSchemas.sessions.properties.login_id, reset_token: token, expires_at: integer }),
+  web: fields(session),
+  android: fields({ ...session, token }),
 };
 export const errorSchema = fields({ error: text });
 
-const timing = { round_no: integer, starts: integer, ends: integer, closed_at: nullable(integer) };
+const timing = { round_no: integer, starts: integer, closed_at: nullable(integer) };
 const meeting = fields({
-  ...versioned, ...timing, study_id: integer, deadline: integer, weekday: integer, start_min: integer,
-  end_min: integer, lead_min: integer, minimum: integer, deadline_count: nullable(integer),
-  decision: { enum: ['pending', 'sufficient', 'required', 'proceed'] }, revision: integer,
+  ...versioned, ...timing, study_id: integer, weekday: integer, start_min: integer, revision: integer,
   enabled: nullable(flag), n: nullable(integer), m: nullable(integer), rule_epoch: nullable(integer),
 });
 const person = { member_id: integer, nickname: text };
@@ -82,15 +79,18 @@ const preference = fields({ kind, enabled: flag, version: integer });
 
 export const responseSchemas: Partial<Record<string, object>> = {
   'GET study': fields({ study, me: member, admin: flag } satisfies Record<keyof Account, object>),
-  'POST studies': fields({ study, meeting, personal_link }),
   'PUT study': study,
-  'POST study/invite': fields({ invite_link: { type: 'string', pattern: '^https://[^/]+/#invite=[\\w-]{43}$' }, version: integer }),
+  'GET study/invite': fields({ invite_link: nullable(invite), version: integer }),
+  'POST study/invite': invitation,
+  'POST study/invite/rotate': invitation,
   'GET members': page({
     ...roster, properties: { ...roster.properties, rests: array(accountSchemas.rest) },
   }),
   'PATCH me': member,
   'POST me/rest': fields({ ...versioned, member_id: integer, ...accountSchemas.rest.properties }),
-  'POST members/:id/reissue': fields({ personal_link }),
+  'POST members/:id/recovery': fields({
+    recovery_link: { type: 'string', pattern: '^https://[^/]+/#recovery=[\\w-]{43}$' }, expires_at: integer,
+  }),
   'GET members/:id/history': talks,
   'GET meetings': page(meeting),
   'GET meetings/current': detail,
@@ -98,7 +98,7 @@ export const responseSchemas: Partial<Record<string, object>> = {
   'PUT meetings/:id/response': detail,
   'PUT meetings/:id/signup': detail,
   'PUT meetings/:id/records/:id': detail,
-  'POST meetings/:id/decision': detail,
+  'POST meetings/:id/schedule': detail,
   'POST meetings/:id/close': fields({ closed: meeting, next: meeting, evaluation: array(stats) }),
   'POST meetings/:id/materials': fields({ id: uuid }),
   'GET materials/:id': fields({ url: text }),

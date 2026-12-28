@@ -119,7 +119,7 @@ export function Profile({ me, admin, api, platform, manage, refresh, logout }: A
   const [conflict, setConflict] = useState<number>();
   function leave(remove: boolean) {
     if (!confirm(remove ? `탈퇴하면 모든 기기에서 접속할 수 없어요. 활동 기록은 남습니다. ${me.nickname}님, 탈퇴할까요?` :
-      '개인 링크를 보관했나요? 이 기기에서 로그아웃합니다.')) return;
+      '이 기기에서 로그아웃할까요?')) return;
     void exit.run(async () => {
       if (remove) {
         try { await api.send('POST', 'me/leave', {}, me.version); }

@@ -4,15 +4,14 @@ import { evaluate, type Rule } from '../domain/evaluation.ts';
 import type { Meeting, Membership } from '../domain/meeting.ts';
 import { fail, type Context, type Study } from './context.ts';
 
-export type Row = Meeting & { id: number; version: number; current_count: number };
+export type Row = Meeting & { id: number; version: number };
 
-// The snapshot at the deadline and the live count use the same enrollment boundaries.
-export const currentCount = `(SELECT count(*) FROM participation p JOIN member u ON u.id=p.member_id
+const currentCount = `(SELECT count(*) FROM participation p JOIN member u ON u.id=p.member_id
   WHERE p.meeting_id=m.id AND p.response='yes' AND u.first_round<=m.round_no
     AND (u.excluded_from IS NULL OR u.excluded_from>m.round_no)) AS current_count`;
 
 export async function detail({ db, study }: Context, id: number | null) {
-  const { rows: [meeting] } = await db.query<Row>(
+  const { rows: [meeting] } = await db.query<Row & { current_count: number }>(
     `SELECT m.*, ${currentCount} FROM meeting m WHERE study_id=$1 AND
       CASE WHEN $2::bigint IS NULL THEN closed_at IS NULL ELSE id=$2 END`, [study.id, id]);
   if (!meeting) fail(404);
@@ -109,7 +108,7 @@ export async function listing(ctx: Context) {
     : `(p.signed_up OR p.presented) AND (strpos(lower(coalesce(p.title,'')),lower($6))>0
         OR strpos(lower(u.nickname),lower($6))>0)`;
   const { rows } = await db.query(
-    `SELECT p.meeting_id,m.round_no,m.starts,m.ends,m.closed_at,p.member_id,u.nickname,
+    `SELECT p.meeting_id,m.round_no,m.starts,m.closed_at,p.member_id,u.nickname,
         p.signed_up,p.title,p.attended,p.presented
      FROM meeting m JOIN participation p ON p.meeting_id=m.id JOIN member u ON u.id=p.member_id
      WHERE ${range} AND ${filter} ORDER BY m.round_no DESC,p.member_id LIMIT $4 OFFSET $5`,

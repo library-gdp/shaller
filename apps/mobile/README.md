@@ -25,4 +25,4 @@ export APP_ORIGIN=https://study.example.org
 
 `apksigner verify --print-certs app-release.apk`로 서명 인증서 SHA-256 지문을 확인한다. [템플릿](assetlinks.example.json)의 값을 대문자 16진수 바이트를 콜론으로 구분한 지문으로 바꾸고 웹 서버의 `apps/web/public/.well-known/assetlinks.json`에 배치한다. 서버 시작 전에 파일을 마운트하거나 서버 빌드에 포함한다. `$APP_ORIGIN/.well-known/assetlinks.json`에서 리디렉션 없이 HTTP 200과 application/json으로 제공해야 한다. 운영 환경에 디버그 지문을 포함하지 않는다.
 
-Android가 해당 호스트를 검증한 경우에만 앱에서 루트 경로의 초대·개인 링크를 읽는다. 서명이나 도메인이 다른 테스트 빌드는 별도 검증용 호스트를 사용한다. [검증 시나리오](../../tests/mobile.md)를 참고한다.
+Android가 해당 호스트를 검증한 경우에만 앱에서 루트 경로의 초대·계정 복구 링크를 읽는다. 로그인은 ID와 비밀번호를 사용한다. 세션은 Android Keystore로 보호하고 초대 공유에는 시스템 공유 창을 사용한다. 서명이나 도메인이 다른 테스트 빌드는 별도 검증용 호스트를 사용한다. [검증 시나리오](../../tests/mobile.md)를 참고한다.

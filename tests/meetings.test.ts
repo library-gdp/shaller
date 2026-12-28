@@ -12,7 +12,7 @@ import { handle } from '../apps/web/src/server/usecases/http.ts';
 
 const connectionString = process.env.TEST_DATABASE_URL;
 
-test('deadline, scheduling, materials, closure, correction and study boundaries', { skip: !connectionString }, async t => {
+test('responses, scheduling, materials, closure, correction and study boundaries', { skip: !connectionString }, async t => {
   process.env.APP_ORIGIN = 'https://example.test';
   const schema = 'meetings_' + crypto.randomUUID().replaceAll('-', '');
   const source = new pg.Pool({ connectionString, types, options: '-c search_path=' + schema });
@@ -26,13 +26,14 @@ test('deadline, scheduling, materials, closure, correction and study boundaries'
   const now = Math.floor(Date.now() / 1000);
   const { first, other } = await transaction(async db => {
     const create = () => createStudy(db, {
-      name: 'Test', nickname: 'Host', zone: 'Asia/Seoul', weekday: 1, start_min: 60, end_min: 120,
-      lead_min: 10, minimum: 2, enabled: true, n: 1, m: 1, create_key: crypto.randomUUID(),
+      name: 'Test', nickname: 'Host', zone: 'Asia/Seoul', weekday: 1, start_min: 60,
+      login_id: crypto.randomUUID(), password: 'example-pass',
     }, Date.UTC(2090, 0, 1) / 1000);
     const first = await create();
     const other = await create();
-    await db.query(`INSERT INTO member (study_id,nickname,joined_at,first_round,personal_hash)
-                    VALUES ($1,'Kim',1,1,'guest')`, [first.study.id]);
+    await db.query('UPDATE study SET n=1 WHERE id=$1', [first.study.id]);
+    await db.query(`INSERT INTO member (study_id,nickname,joined_at,first_round,login_id,password_hash)
+                    VALUES ($1,'Kim',1,1,'guest','hash')`, [first.study.id]);
     for (const [index, token] of tokens.entries()) {
       await db.query(`INSERT INTO session (token_hash,member_id,platform,expires_at)
                       VALUES ($1,$2,'android',$3)`, [digest(token), index + 1, now + 3600]);
@@ -66,22 +67,18 @@ test('deadline, scheduling, materials, closure, correction and study boundaries'
   await get('stats?member_id=2', 1, 404);
   await put('records/2', { attended: true }, 1, 1, 404);
   await put('records/1', { attended: true }, 1, 3, 403);
-  await post('decision', { kind: 'carry' }, 1, 3, 403);
+  await post('schedule', { kind: 'carry' }, 1, 3, 403);
   assert.equal((await put('response', { response: 'yes' }, 1)).current_count, 1);
-  await source.query('UPDATE meeting SET deadline=$1 WHERE id=$2', [now, first.meeting.id]);
-  await Promise.all([
-    runJobs(source),
-    put('response', { response: 'yes' }, 3, 1, 409),
-    runJobs(source),
-  ]);
-  const snapshot = await source.query('SELECT decision,deadline_count FROM meeting WHERE id=$1', [first.meeting.id]);
-  assert.deepEqual(snapshot.rows[0], { decision: 'required', deadline_count: 1 });
-  const late = await put('response', { response: 'yes' }, 4, 1);
-  assert.equal(late.current_count, 2);
-  assert.equal(late.deadline_count, 1);
-  await post('close', {}, 5, 1, 409);
-  await post('decision', { kind: 'proceed' }, 5);
-  const signup = await put('signup', {}, 6);
+  await put('response', { response: 'no' }, 1, 1, 409);
+  const attending = await put('response', { response: 'yes' }, 2, 1);
+  assert.equal(attending.current_count, 2);
+  const declined = await put('response', { response: 'no' }, 3, 1);
+  assert.equal(declined.current_count, 1);
+  const both = await put('response', { response: 'yes' }, 4, 1);
+  assert.equal(both.current_count, 2);
+  await post('schedule', { kind: 'change', starts: -1 }, 5, 1, 422);
+  const confirmed = await put('response', { response: 'yes' }, 5);
+  const signup = await put('signup', {}, confirmed.version);
   assert.equal(signup.participants[1].signed_up, true);
   assert.equal(signup.participants[1].title, null);
 
@@ -107,14 +104,28 @@ test('deadline, scheduling, materials, closure, correction and study boundaries'
   await post('materials', file, 8, 3, 201);
   await post('materials', file, 8, 3);
 
-  const changed = await post('decision', {
-    kind: 'change', starts: signup.starts + 60, ends: signup.ends + 60,
+  const changed = await post('schedule', {
+    kind: 'change', starts: signup.starts + 60,
   }, 9);
   assert.equal(changed.current_count, 2);
-  const carry = await post('decision', { kind: 'carry' }, 10);
-  await post('decision', { kind: 'carry' }, 10, 1, 409);
+  assert.equal(changed.starts, signup.starts + 60);
+  await runJobs(source, () => signup.starts - 86400);
+  assert.equal((await source.query("SELECT FROM notification WHERE kind='reminder' AND event_key='1:2'")).rowCount, 0);
+  await runJobs(source, () => changed.starts - 86400);
+  assert.equal((await source.query("SELECT FROM notification WHERE kind='reminder' AND event_key='1:2'")).rowCount, 2);
+  const carry = await post('schedule', { kind: 'carry' }, 10);
+  await post('schedule', { kind: 'carry' }, 10, 1, 409);
   assert.equal(carry.current_count, 0);
-  assert.equal(carry.deadline_count, null);
+  assert.equal(carry.round_no, first.meeting.round_no);
+  assert.ok(carry.starts > changed.starts);
+  assert.equal(carry.revision, 3);
+  const unanswered = async () => (await source.query(
+    "SELECT member_id,event_key FROM notification WHERE kind='unanswered' AND member_id IN (1,3) AND NOT invalid ORDER BY member_id")).rows;
+  await runJobs(source, () => changed.starts - 86400);
+  await runJobs(source, () => carry.starts - 86401);
+  assert.deepEqual(await unanswered(), []);
+  await Promise.all([runJobs(source, () => carry.starts - 86400), runJobs(source, () => carry.starts - 86400)]);
+  assert.deepEqual(await unanswered(), [1, 3].map(member_id => ({ member_id, event_key: carry.id + ':3' })));
   assert.equal(carry.participants[1].signed_up, true);
   assert.equal(carry.materials.length, 2);
   assert.equal(carry.materials[0].content, undefined);
