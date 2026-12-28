@@ -20,7 +20,8 @@ flowchart LR
     B -->|shaller-net| D["외부 PostgreSQL"]
     B -->|HTTPS| F["FCM"]
     F -->|Android| A
-    J["Jenkins 에이전트"] -->|SSH| H["대상 노드 · /srv/shaller"]
+    J["Jenkins 에이전트"] -->|Docker로 실행| C["배포용 SSH 클라이언트"]
+    C -->|SSH| H["대상 노드 · /srv/shaller"]
     H -->|Docker로 실행| B
 ```
 

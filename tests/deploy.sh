@@ -10,7 +10,7 @@ export TMPDIR="$temp/configs" DOCKER_CONFIG="$temp/host"
 mkdir "$TMPDIR" "$DOCKER_CONFIG"
 echo 'APP_ORIGIN=https://study.example' > "$temp/server.env"
 
-export PROD_HOST=target.example PROD_USER=deployer PROD_PORT=''
+export PROD_HOST=host.docker.internal PROD_USER=deployer PROD_PORT=''
 export PROD_KEY="$temp/deploy key" PROD_KNOWN_HOSTS="$temp/known hosts"
 echo key > "$PROD_KEY"
 echo host > "$PROD_KNOWN_HOSTS"
@@ -33,7 +33,7 @@ printf '%s\n' "$@" > "$CALLS.ssh"
 [[ $* == *" -o BatchMode=yes "* && $* == *" -o StrictHostKeyChecking=yes "* ]]
 [[ $* == *" -o IdentitiesOnly=yes -i $PROD_KEY "* ]]
 [[ $* == *" -o UserKnownHostsFile=\"$PROD_KNOWN_HOSTS\" "* ]]
-[[ $* == *" -p ${PROD_PORT:-22} -l deployer -- target.example bash -s" ]]
+[[ $* == *" -p ${PROD_PORT:-22} -l deployer -- $PROD_HOST bash -s" ]]
 if [[ $FAIL == ssh ]]; then exit 255; fi
 # Run outside the checkout without any Jenkins variables.
 target=${CALLS%/*}
@@ -87,6 +87,11 @@ check_server() {
 }
 
 grep -Fq "booleanParam(name: 'SNAPSHOT', defaultValue: false" Jenkinsfile
+test -f ci/ssh/Dockerfile
+grep -Fq "dir 'ci/ssh'" Jenkinsfile
+grep -Fq 'additionalBuildArgs "--build-arg AGENT_UID=' Jenkinsfile
+grep -Fq 'reuseNode true' Jenkinsfile
+grep -Fq "args '--add-host=host.docker.internal:host-gateway'" Jenkinsfile
 grep -Fq "usernamePassword(credentialsId: 'gdp-docker-common-credentials'" Jenkinsfile
 grep -Fq "usernameVariable: 'DOCKERHUB_USERNAME'" Jenkinsfile
 grep -Fq "passwordVariable: 'DOCKERHUB_PASSWORD'" Jenkinsfile
@@ -115,7 +120,7 @@ if grep -q 'previous' "$CALLS"; then exit 1; fi
 export EXISTING=shaller-server
 echo 'GOOGLE_APPLICATION_CREDENTIALS=/run/shaller/firebase.json' >> "$temp/server.env"
 : > "$CALLS"
-PROD_PORT=2222 SHALLER_NETWORK=bridge bash ci/deploy-ssh.sh true
+PROD_HOST=target.example PROD_PORT=2222 SHALLER_NETWORK=bridge bash ci/deploy-ssh.sh true
 check_server latest-SNAPSHOT
 grep -Fq -- "--mount type=bind,src=$temp/secrets/firebase.json,dst=/run/shaller/firebase.json,readonly" "$CALLS"
 grep -Fxq 'rename shaller-server shaller-previous' "$CALLS"

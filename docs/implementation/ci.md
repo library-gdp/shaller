@@ -49,11 +49,13 @@ Git, Docker Hub, GitHub Release는 각각 결과가 남는다. 배포를 보류�
 
 ## Jenkins 서버 배포
 
-Jenkins 에이전트가 [SSH 접속 스크립트](../../ci/deploy-ssh.sh)로 대상 Linux 노드에 접속한다. 대상 노드의 Bash가 [배포 스크립트](../../ci/deploy.sh)를 표준 입력으로 받아 `/srv/shaller`에서 실행한다. 대상 노드에 Jenkins 에이전트나 저장소 사본을 설치할 필요가 없다.
+[Jenkinsfile](../../Jenkinsfile)의 `Deploy server` 단계가 [SSH 클라이언트 컨테이너](../../ci/ssh/Dockerfile)를 띄우고 그 안에서 [SSH 접속 스크립트](../../ci/deploy-ssh.sh)를 실행한다. 대상 노드의 Bash가 [배포 스크립트](../../ci/deploy.sh)를 표준 입력으로 받아 `/srv/shaller`에서 실행한다. 대상 노드에 저장소 사본을 둘 필요가 없다.
 
 ### Jenkins 설정
 
-**Pipeline script from SCM**에서 신뢰하는 `main`의 루트 `Jenkinsfile`을 지정한다. 기존 `docker-host` 라벨은 SSH 연결을 시작할 에이전트를 선택한다. 에이전트에는 Git, Bash, OpenSSH 클라이언트와 대상 노드로의 SSH 통신 경로가 필요하다. Docker 권한은 대상 노드의 배포 계정에 부여한다.
+**Pipeline script from SCM**에서 신뢰하는 `main`의 루트 `Jenkinsfile`을 지정한다. Jenkins에 [Docker Pipeline 플러그인](https://plugins.jenkins.io/docker-workflow/)이 필요하다. `docker-host` 에이전트는 Git과 Docker CLI를 사용할 수 있고, 작업 공간을 마운트할 수 있는 Docker 데몬에서 이미지를 빌드하고 컨테이너를 실행할 권한이 있어야 한다. 파이프라인은 에이전트의 UID를 자동으로 확인해 OpenSSH에 필요한 사용자 항목을 이미지에 준비한다.
+
+Docker 데몬이 실행되는 호스트 OS로 배포하려면 `PROD_HOST=host.docker.internal`을 사용한다. Jenkinsfile이 [`--add-host=host.docker.internal:host-gateway`](https://docs.docker.com/reference/cli/docker/container/run/#add-host) 옵션을 SSH 클라이언트 컨테이너에만 적용한다. 에이전트의 호스트 설정은 그대로 둔다. 별도 서버로 배포할 때는 그 서버의 호스트명이나 IP 주소를 사용한다.
 
 | 구분 | 이름 | 설정 |
 | --- | --- | --- |
@@ -62,7 +64,7 @@ Jenkins 에이전트가 [SSH 접속 스크립트](../../ci/deploy-ssh.sh)로 대
 | 환경 변수 | `DOCKERHUB_REPOSITORY` | GitHub Actions와 같은 `namespace/repository` |
 | 환경 변수 | `SHALLER_DIR` | 대상 노드의 배포 디렉터리. 기본값은 `/srv/shaller`다. |
 | SSH Username with private key | `shaller-prod-ssh` | 배포 계정 이름과 비대화형 인증이 가능한 개인 키 |
-| Secret file | `shaller-prod-known-hosts` | 신뢰할 수 있는 경로로 확인한 대상의 OpenSSH `known_hosts` 파일. 포트가 22가 아니면 호스트를 `[호스트명]:포트` 형식으로 적는다. |
+| Secret file | `shaller-prod-known-hosts` | 신뢰할 수 있는 경로로 확인한 대상의 OpenSSH `known_hosts` 파일. `PROD_HOST`와 같은 이름을 사용한다. 예를 들어 기본 포트는 `host.docker.internal`, 2222 포트는 `[host.docker.internal]:2222`로 적는다. |
 | Username with password | `gdp-docker-common-credentials` | 기존 Docker Hub 사용자명과 이미지 조회용 토큰 |
 
 ### 대상 노드 준비
