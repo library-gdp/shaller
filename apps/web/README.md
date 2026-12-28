@@ -2,13 +2,13 @@
 
 저장소 루트에서 Node.js 24와 PostgreSQL을 사용한다. `npm ci` 후 아래 환경 변수를 설정하고 `npm run migrate`, 최초 운영자 등록, `npm run build`, `npm start` 순으로 실행한다.
 
-Shaller는 HTTP로 요청을 받는다. 운영 환경에서는 [Nginx Proxy Manager](../../docs/implementation/operations.md#https-운영)가 HTTPS를 처리하고 `app-services` 네트워크를 통해 `http://shaller-web:3000`으로 전달한다. Shaller 컨테이너에 인증서와 개인 키를 제공할 필요가 없다.
+Shaller는 HTTP로 요청을 받는다. 운영 환경에서는 [Nginx Proxy Manager](../../docs/implementation/operations.md#https-운영)가 HTTPS를 처리하고 `app-services` 네트워크를 통해 `http://shaller-server:31765`로 전달한다. 서버 컨테이너는 `shaller-net`을 통해 별도로 운영하는 PostgreSQL에 접속한다. 두 네트워크는 배포 전에 준비한다.
 
 | 변수 | 설명 |
 | --- | --- |
 | DATABASE_URL | PostgreSQL 연결 문자열 |
 | APP_ORIGIN | 링크 생성과 웹 요청 검증에 쓰는 외부 HTTPS 출처. 예시 `https://study.example` |
-| PORT | 내부 HTTP 수신 포트. 기본값과 Jenkins 배포 값은 `3000` |
+| PORT | 내부 HTTP 수신 포트. 기본값과 Jenkins 배포 값은 `31765` |
 | TRUSTED_PROXY_IP | 선택 사항. 클라이언트별 로그인 시도를 구분하려면 Nginx Proxy Manager의 고정 내부 IP 하나를 지정한다. 생략 시 소켓 주소를 사용한다. |
 | ANDROID_ORIGIN | 앱 WebView에서 사용하는 출처 하나. 예시 `https://localhost`. 생략하면 CORS를 허용하지 않는다. |
 | SESSION_TTL_SECONDS | 세션 수명. 기본 2,592,000초 |

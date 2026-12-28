@@ -16,8 +16,8 @@
 flowchart LR
     W["반응형 웹"] -->|HTTPS| P["Nginx Proxy Manager · TLS 종료"]
     A["Android"] -->|HTTPS /api| P
-    P -->|HTTP · app-services| B["Next.js · 정적 리소스 · /api · 타이머"]
-    B --> D["PostgreSQL"]
+    P -->|HTTP · app-services| B["shaller-server:31765 · Next.js · 정적 리소스 · /api · 타이머"]
+    B -->|shaller-net| D["외부 PostgreSQL"]
     B -->|HTTPS| F["FCM"]
     F -->|Android| A
 ```

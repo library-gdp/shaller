@@ -1,14 +1,16 @@
 #!/usr/bin/env bash
 # Run from the repository root after npm run build.
 set -euo pipefail
-export PORT=${TEST_PORT:-17300}
+# Exercise the application's default listener unless a test override is requested.
+unset PORT
+if [[ -n ${TEST_PORT:-} ]]; then export PORT=$TEST_PORT; fi
 export APP_ORIGIN=https://study.example
 export DATABASE_URL=${TEST_DATABASE_URL:-postgresql://127.0.0.1:1/test}
 node apps/web/server.mjs &
 pid=$!
 trap 'kill "$pid" 2>/dev/null || true; wait "$pid" 2>/dev/null || true' EXIT
 
-url="http://127.0.0.1:$PORT"
+url="http://127.0.0.1:${PORT:-31765}"
 response=$(curl --noproxy '*' -isf --max-time 5 --retry 15 --retry-connrefused --retry-delay 1 \
   -H 'Host: study.example' -H 'X-Forwarded-Proto: https' "$url/api/v1/csrf") || {
   echo 'HTTP startup check failed' >&2

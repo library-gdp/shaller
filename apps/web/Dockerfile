@@ -14,5 +14,5 @@ COPY --from=build /app/node_modules ./node_modules
 COPY --from=build /app/packages ./packages
 COPY --from=build --chown=node:node /app/apps/web ./apps/web
 USER node
-EXPOSE 3000
+EXPOSE 31765
 CMD ["node", "apps/web/server.mjs"]

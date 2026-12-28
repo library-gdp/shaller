@@ -40,7 +40,7 @@ export function requestHandler(handle, trustedProxyIp) {
 }
 
 if (import.meta.main) {
-  const { PORT = '3000', TRUSTED_PROXY_IP } = process.env;
+  const { PORT = '31765', TRUSTED_PROXY_IP } = process.env;
   const app = next({ dev: false, dir: import.meta.dirname });
   await app.prepare();
   const server = createServer(requestHandler(app.getRequestHandler(), TRUSTED_PROXY_IP));

@@ -18,8 +18,8 @@ cd "${SHALLER_DIR:-/srv/shaller}"
 origin=$(sed -n 's/^APP_ORIGIN=//p' server.env)
 [[ $origin =~ ^https://[a-z0-9.-]+$ ]] || { echo 'Invalid APP_ORIGIN in server.env' >&2; exit 1; }
 
-# The deployment host manages this shared network.
-docker network inspect app-services >/dev/null
+# The host manages the proxy and database networks.
+docker network inspect app-services shaller-net >/dev/null
 
 image="docker.io/$DOCKERHUB_REPOSITORY:$tag"
 (
@@ -39,9 +39,20 @@ if grep -Fxq shaller-previous <<< "$names"; then
   exit 1
 fi
 
-# Nginx Proxy Manager reaches shaller-web over app-services.
+# On the first upgrade, restore the original name if the new server fails.
+server=shaller-server
+current=$server
+if grep -Fxq shaller-web <<< "$names"; then
+  if grep -Fxq "$server" <<< "$names"; then
+    echo 'Both server names are in use. Resolve the duplicate deployment first' >&2
+    exit 1
+  fi
+  current=shaller-web
+fi
+
 options=(--pull=never --init --restart unless-stopped
-  --network app-services --env-file "$PWD/server.env" -e PORT=3000)
+  --network app-services --network shaller-net
+  --env-file "$PWD/server.env" -e PORT=31765)
 if grep -Fxq 'GOOGLE_APPLICATION_CREDENTIALS=/run/shaller/firebase.json' server.env; then
   options+=(--mount "type=bind,src=$PWD/secrets/firebase.json,dst=/run/shaller/firebase.json,readonly")
 fi
@@ -51,22 +62,22 @@ running=false
 rollback() {
   docker rm -f "$candidate" || true
   if [[ $previous == true ]]; then
-    docker rename shaller-previous shaller-web
-    if [[ $running == true ]]; then docker start shaller-web; fi
+    docker rename shaller-previous "$current"
+    if [[ $running == true ]]; then docker start "$current"; fi
   fi
 }
 trap rollback EXIT
-if grep -Fxq shaller-web <<< "$names"; then
-  running=$(docker inspect --format '{{.State.Running}}' shaller-web)
-  docker rename shaller-web shaller-previous
+if grep -Fxq "$current" <<< "$names"; then
+  running=$(docker inspect --format '{{.State.Running}}' "$current")
+  docker rename "$current" shaller-previous
   previous=true
   docker stop -t 60 shaller-previous
 fi
-docker rename "$candidate" shaller-web
+docker rename "$candidate" "$server"
 docker start "$candidate"
 for attempt in {1..20}; do
   if docker exec "$candidate" node --input-type=module -e '
-    const response = await fetch("http://127.0.0.1:3000/api/v1/csrf", {
+    const response = await fetch(`http://127.0.0.1:${process.env.PORT}/api/v1/csrf`, {
       signal: AbortSignal.timeout(5000), redirect: "error"
     });
     if (!response.ok || !(await response.json()).csrf) process.exit(1);
