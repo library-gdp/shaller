@@ -8,7 +8,7 @@
 | [화면](screens.md) | 화면별 배치, 권한, 실패 복구 |
 | [사용자 흐름](flows.md) | R 번호별 진입점과 결과 |
 | [보안과 운영](operations.md) | 인증 경계, 자료, 백업, 비용, 인수 시험 |
-| [Jenkins CI와 릴리스](ci.md) | 빌드 환경, 버전, 서명, 이미지와 설치 파일 게시 |
+| [GitHub Actions 릴리스와 Jenkins 서버 배포](ci.md) | 버전 입력, Docker Hub 태그, 서명 APK, 서버 교체와 복구 |
 
 ## 시스템과 기술 스택
 
