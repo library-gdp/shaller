@@ -304,6 +304,7 @@ AGENTS.md                                 # 모든 에이전트 공통 진입점
   skills/project-documentation/
     SKILL.md                              # 문서화 Rule 정본
     references/document-types.md          # 문서 9종별 판정 기준
+  skills/multi-agent-phase-workflow/SKILL.md # Phase별 병렬 구현·독립 검증·PR 생성
   skills/sdd-workflow/
     SKILL.md                              # SDD 워크플로우 진입점 (단계 스킬을 순서대로 호출)
     scripts/timeline.mjs                  # 단계별 수행 시간·토큰 사용량 기록/집계
