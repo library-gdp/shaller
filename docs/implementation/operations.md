@@ -2,14 +2,14 @@
 
 ## HTTPS 운영
 
-배포 전에 외부 Docker 네트워크 `app-services`와 `shaller-net`을 준비한다. Jenkins는 두 네트워크를 확인하고 `shaller-server`를 양쪽에 연결한다. 하나라도 없으면 기존 서버를 중지하기 전에 배포를 중단한다.
+[Jenkins가 SSH로 접속하는 대상 노드](ci.md#jenkins-서버-배포)에 외부 Docker 네트워크 `app-services`와 `shaller-net`을 준비한다. 대상 노드의 배포 스크립트가 두 네트워크를 확인하고 `shaller-server`를 양쪽에 연결한다. 하나라도 없으면 기존 서버를 중지하기 전에 배포를 중단한다.
 
 - `app-services`에서 Nginx Proxy Manager가 HTTPS를 처리하고 인증서를 갱신한다. [Proxy Host 설정](https://nginxproxymanager.com/advanced-config/#best-practice-use-a-docker-network)에서 Scheme은 `http`, Forward Hostname / IP는 `shaller-server`, Forward Port는 `31765`로 지정한다. 서버의 HTTP 포트는 호스트에 공개하지 않는다.
 - `shaller-net`에서 서버가 접근할 수 있는 PostgreSQL 주소를 `server.env`의 `DATABASE_URL`에 지정한다. DB 배포와 스키마 마이그레이션은 별도로 진행한다.
 
 [서버 설정](../../apps/web/README.md)의 `APP_ORIGIN`은 사용자가 접속하는 외부 HTTPS 주소로 유지한다. 로그인 시도 횟수를 클라이언트 IP별로 제한하려면 `TRUSTED_PROXY_IP`에 프록시의 고정 내부 IP를 지정하고 프록시가 `X-Real-IP`를 클라이언트 주소로 덮어쓰도록 한다. 설정한 프록시가 보낸 유효한 IP 하나만 사용한다. 그 외에는 소켓 주소를 사용하므로 프록시를 거친 사용자들이 같은 제한을 공유할 수 있다.
 
-Jenkins는 새 컨테이너 안에서 `http://127.0.0.1:31765/api/v1/csrf` 응답을 확인한다. 이 검사는 DB 연결을 확인하지 않으므로 배포 후 외부에서 인증서와 로그인 동작을 별도로 확인한다.
+배포 스크립트는 새 컨테이너 안에서 `http://127.0.0.1:31765/api/v1/csrf` 응답을 확인한다. 이 검사는 DB 연결을 확인하지 않으므로 배포 후 외부에서 인증서와 로그인 동작을 별도로 확인한다.
 
 ## 신뢰 경계
 

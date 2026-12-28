@@ -49,20 +49,39 @@ Git, Docker Hub, GitHub Release는 각각 결과가 남는다. 배포를 보류�
 
 ## Jenkins 서버 배포
 
-1. **Pipeline script from SCM**으로 신뢰하는 `main`의 루트 `Jenkinsfile`을 지정한다. 대상 Linux 호스트에 `docker-host` 라벨을 붙인다. 에이전트 계정에 Git, Bash, curl, Docker CLI와 로컬 데몬 접근 권한을 준비한다. 비공개 이미지라면 에이전트 계정에서 읽기 전용 토큰으로 Docker Hub에 미리 로그인한다.
-2. Jenkins 환경 변수 `DOCKERHUB_REPOSITORY`를 CI와 일치시킨다. `SHALLER_NETWORK`는 PostgreSQL에 접근 가능한 Docker 네트워크로 지정한다. 기본값은 `bridge`다. 배포 전 [운영 절차](operations.md)에 따라 쓰기 중단, 백업과 필요한 스키마 마이그레이션을 별도로 마친다.
-3. Jenkins 환경 변수 `SHALLER_DIR`이 가리키는 호스트 디렉터리(기본 `/srv/shaller`)에 다음 파일을 준비한다. [서버 환경 설정](../../apps/web/README.md)을 참고해 접근 권한을 제한한다.
+Jenkins 에이전트가 [SSH 접속 스크립트](../../ci/deploy-ssh.sh)로 대상 Linux 노드에 접속한다. 대상 노드의 Bash가 [배포 스크립트](../../ci/deploy.sh)를 표준 입력으로 받아 `/srv/shaller`에서 실행한다. 대상 노드에 Jenkins 에이전트나 저장소 사본을 설치할 필요가 없다.
+
+### Jenkins 설정
+
+**Pipeline script from SCM**에서 신뢰하는 `main`의 루트 `Jenkinsfile`을 지정한다. 기존 `docker-host` 라벨은 SSH 연결을 시작할 에이전트를 선택한다. 에이전트에는 Git, Bash, OpenSSH 클라이언트와 대상 노드로의 SSH 통신 경로가 필요하다. Docker 권한은 대상 노드의 배포 계정에 부여한다.
+
+| 구분 | 이름 | 설정 |
+| --- | --- | --- |
+| 환경 변수 | `PROD_HOST` | 대상 노드의 호스트명 또는 IP 주소. 계정과 포트는 제외한다. |
+| 환경 변수 | `PROD_PORT` | SSH 포트. 생략하면 `22`를 사용한다. |
+| 환경 변수 | `DOCKERHUB_REPOSITORY` | GitHub Actions와 같은 `namespace/repository` |
+| 환경 변수 | `SHALLER_DIR` | 대상 노드의 배포 디렉터리. 기본값은 `/srv/shaller`다. |
+| SSH Username with private key | `shaller-prod-ssh` | 배포 계정 이름과 비대화형 인증이 가능한 개인 키 |
+| Secret file | `shaller-prod-known-hosts` | 신뢰할 수 있는 경로로 확인한 대상의 OpenSSH `known_hosts` 파일. 포트가 22가 아니면 호스트를 `[호스트명]:포트` 형식으로 적는다. |
+| Username with password | `gdp-docker-common-credentials` | 기존 Docker Hub 사용자명과 이미지 조회용 토큰 |
+
+### 대상 노드 준비
+
+1. 배포 계정의 `~/.ssh/authorized_keys`에 배포용 공개 키를 등록한다. 이 계정으로 Bash와 Docker CLI를 실행하고 Docker의 `default` 컨텍스트로 로컬 데몬에 접근할 수 있어야 한다.
+2. [운영 절차](operations.md#https-운영)에 따라 Docker 네트워크 `app-services`와 `shaller-net`을 준비한다. 쓰기 중단, 백업과 필요한 스키마 마이그레이션은 배포 전에 별도로 마친다.
+3. 대상 노드의 `/srv/shaller` 아래에 다음 파일을 준비한다. 배포 계정이 디렉터리에 진입하고 `server.env`를 읽을 수 있어야 한다. 변수의 의미는 [서버 환경 설정](../../apps/web/README.md)을 참고한다.
 
 | 경로 | 내용 |
 | --- | --- |
 | `server.env` | 한 줄에 `이름=값` 하나씩 작성한다. `DATABASE_URL`, CI와 같은 `APP_ORIGIN`, `ANDROID_ORIGIN=https://localhost`를 설정한다. |
-| `secrets/fullchain.pem`, `secrets/privkey.pem` | 컨테이너의 `node` 사용자가 읽을 수 있는 인증서 체인과 개인 키. `secrets`는 `/run/shaller`에 읽기 전용으로 마운트된다. |
-| `secrets/firebase.json` (선택) | 푸시용 서버 서비스 계정. 사용 시 `server.env`에 `GOOGLE_APPLICATION_CREDENTIALS=/run/shaller/firebase.json`과 `PUSH_TOKEN_KEY`도 설정한다. |
+| `secrets/firebase.json` (선택) | 컨테이너의 `node` 사용자가 읽을 수 있는 푸시용 서비스 계정 파일. `server.env`에 `GOOGLE_APPLICATION_CREDENTIALS=/run/shaller/firebase.json`과 `PUSH_TOKEN_KEY`를 설정하면 이 파일을 읽기 전용으로 마운트한다. |
 
-**Build with Parameters**에서 `SNAPSHOT`을 끄면 기본값 `false`로 `latest`를, 켜면 `true`로 `latest-SNAPSHOT`을 가져온다. [배포 스크립트](../../ci/deploy.sh)는 새 컨테이너를 생성한 뒤 기존 서버를 중지하고 `shaller-web`을 `443:443`으로 실행한다.
+### 배포 실행과 복구
 
-호스트에서 실제 도메인을 로컬 443 포트로 연결해 TLS와 `/api/v1/csrf` 응답을 확인한다. 성공하면 이전 컨테이너를 제거한다. 이 검사는 DB 연결을 확인하지 않으므로 외부에서 로그인도 시험한다. 기동 또는 HTTPS 검사 실패 시 이전 컨테이너 상태 복구를 시도한다. `shaller-previous`가 남으면 두 컨테이너와 DB 상태를 점검하고 복구를 마친 뒤 다시 실행한다.
+**Build with Parameters**에서 `SNAPSHOT`을 끄면 `latest`를, 켜면 `latest-SNAPSHOT`을 배포한다. SSH 인증이나 호스트 키 검증에 실패하면 배포를 중단한다. Docker Hub 인증 정보는 SSH 표준 입력으로 전달하며 대상 노드에서 로그인과 이미지 다운로드에 사용한 임시 Docker 설정은 삭제한다.
+
+대상 노드에서 새 컨테이너를 생성한 뒤 기존 서버를 중지하고 `shaller-server`를 시작한다. 컨테이너 내부에서 HTTP로 `/api/v1/csrf` 응답을 확인해 성공하면 이전 컨테이너를 제거한다. 기동이나 HTTP 검사에 실패하면 이전 컨테이너 상태 복구를 시도한다. SSH 연결이 도중에 끊기면 대상 노드에서 컨테이너 상태를 확인한다. `shaller-previous`가 남으면 복구를 마친 뒤 다시 실행한다. 배포 후 [HTTPS 운영 절차](operations.md#https-운영)에 따라 외부 접속과 로그인도 확인한다.
 
 ## 검증 절차
 
-저장소 루트에서 Node.js 24로 `node --test tests/image.test.mjs`를 실행하면 버전 우선순위, 중복 거부와 조회 실패 처리가 통과해야 한다. `bash tests/deploy.sh`는 두 태그 선택과 교체 실패 복구를 모의 실행하고 `Server deployment checks passed`로 끝나야 한다. 실제 게시 시험은 [릴리스 검증 사례](../../tests/release.md)에 따라 별도 테스트 저장소에서 수행한다.
+저장소 루트에서 Node.js 24로 `node --test tests/image.test.mjs`를 실행하면 버전 우선순위, 중복 거부와 조회 실패 처리가 통과해야 한다. `bash tests/deploy.sh`는 SSH 접속 실패, 대상 노드의 환경 파일 사용, 두 태그 선택과 교체 실패 복구를 모의 실행하고 `Server deployment checks passed`로 끝나야 한다. 실제 게시 시험은 [릴리스 검증 사례](../../tests/release.md)에 따라 별도 테스트 저장소에서 수행한다.

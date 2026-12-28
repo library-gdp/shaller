@@ -8,7 +8,7 @@
 | [화면](screens.md) | 화면별 배치, 권한, 실패 복구 |
 | [사용자 흐름](flows.md) | R 번호별 진입점과 결과 |
 | [보안과 운영](operations.md) | 인증 경계, 자료, 백업, 비용, 인수 시험 |
-| [GitHub Actions 릴리스와 Jenkins 서버 배포](ci.md) | 버전 입력, Docker Hub 태그, 서명 APK, 서버 교체와 복구 |
+| [GitHub Actions 릴리스와 Jenkins 서버 배포](ci.md) | 버전 입력, Docker Hub 태그, 서명 APK, SSH 대상 노드 설정과 서버 교체·복구 |
 
 ## 시스템과 기술 스택
 
@@ -20,6 +20,8 @@ flowchart LR
     B -->|shaller-net| D["외부 PostgreSQL"]
     B -->|HTTPS| F["FCM"]
     F -->|Android| A
+    J["Jenkins 에이전트"] -->|SSH| H["대상 노드 · /srv/shaller"]
+    H -->|Docker로 실행| B
 ```
 
 | 선택안 | 대안과 선택 이유 | 대가 |
