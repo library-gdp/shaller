@@ -51,7 +51,7 @@ export async function identify(db: PoolClient, auth: Credentials, now: number, l
   return rows[0];
 }
 
-// Single HTTPS process. Cap retained keys even under a stream of invalid secrets.
+// Single server process. Cap retained keys even under a stream of invalid secrets.
 const attempts = new Map<string, number>();
 let reset = 0;
 function throttle(key: string, maximum: number) {

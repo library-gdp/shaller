@@ -18,7 +18,8 @@ export APP_ORIGIN=https://study.example.org
 
 - APP_ORIGIN에는 서버와 같은 HTTPS 출처를 소문자로 지정한다. 포트, 경로와 마지막 슬래시는 생략한다. 생략 시 디버그 빌드만 허용하며 접속할 수 없는 `https://study.invalid`를 사용한다. 서버에는 `ANDROID_ORIGIN=https://localhost`를 설정한다.
 - 푸시를 사용하려면 빌드 환경의 GOOGLE_SERVICES_JSON에 Firebase 프로젝트의 Android 클라이언트(`app.shaller.mobile`)용 google-services.json 절대 경로를 지정한다. 미설정 시 앱은 알림함만 사용한다. 같은 프로젝트의 서버용 서비스 계정은 서버의 GOOGLE_APPLICATION_CREDENTIALS로만 주입한다. 서버에는 32바이트 난수를 Base64로 인코딩한 PUSH_TOKEN_KEY도 설정한다.
-- Jenkins의 Android 빌드 환경에도 APP_ORIGIN과 푸시 사용 시 GOOGLE_SERVICES_JSON을 제공한다. [릴리스 스크립트](../../ci/android.sh)는 KEYSTORE, STORE_PASSWORD, KEY_ALIAS, KEY_PASSWORD로 서명하고 Gradle 속성 versionName과 versionCode를 전달한다. 저장소에 키와 Firebase 설정 파일을 넣지 않는다.
+- [GitHub Actions 릴리스](../../.github/workflows/release.yml)에서는 저장소 변수 `APP_ORIGIN`과 시크릿 `ANDROID_KEYSTORE_BASE64`, `ANDROID_STORE_PASSWORD`, `ANDROID_KEY_ALIAS`, `ANDROID_KEY_PASSWORD`를 설정한다. 푸시를 사용하면 `GOOGLE_SERVICES_JSON_BASE64`도 설정한다. 두 파일은 각각 줄바꿈 없이 Base64로 인코딩해 등록한다. 저장소에 키와 Firebase 설정 파일을 넣지 않는다.
+- [서명 스크립트](../../ci/android.sh)는 Capacitor 동기화 이후에 실행한다. 입력 버전을 `versionName`으로, 2020년 1월 1일 UTC부터 경과한 초를 `versionCode`로 사용한다. 전환 전에 기존 배포 APK의 코드보다 큰지 확인한다.
 
 ## Android App Links
 

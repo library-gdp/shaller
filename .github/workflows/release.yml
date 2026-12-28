@@ -1,0 +1,130 @@
+name: Release
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: 'Version (e.g. 0.0.33 or 0.0.33-SNAPSHOT)'
+        required: true
+        type: string
+
+permissions:
+  contents: write
+
+concurrency:
+  group: shaller-release
+  cancel-in-progress: false
+
+jobs:
+  release:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    defaults:
+      run:
+        shell: bash
+    env:
+      APP_VERSION: ${{ inputs.version }}
+      DOCKERHUB_REPOSITORY: ${{ vars.DOCKERHUB_REPOSITORY }}
+    steps:
+      - name: Require exact main ref
+        run: '[[ $GITHUB_REF == refs/heads/main ]]'
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 24
+      - name: Check version and Docker Hub tags
+        env:
+          DOCKERHUB_USERNAME: ${{ secrets.DOCKERHUB_USERNAME }}
+          DOCKERHUB_TOKEN: ${{ secrets.DOCKERHUB_TOKEN }}
+        run: node ci/image.mjs check
+
+      - name: Prepare version commit
+        run: |
+          tag="v$APP_VERSION"
+          if [[ $APP_VERSION == *-SNAPSHOT ]]; then
+            tag+="-$GITHUB_RUN_ID.$GITHUB_RUN_ATTEMPT"
+          fi
+          printf '%s\n' "$APP_VERSION" > VERSION
+          if ! git diff --quiet -- VERSION; then
+            git config user.name 'github-actions[bot]'
+            git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+            git commit -m "chore(release): $APP_VERSION" -- VERSION
+          fi
+          echo "RELEASE_TAG=$tag" >> "$GITHUB_ENV"
+          echo "REVISION=$(git rev-parse HEAD)" >> "$GITHUB_ENV"
+
+      - name: Test and prepare Capacitor
+        run: |
+          npm ci
+          npm run typecheck
+          npm test
+          cd apps/mobile
+          npm run build
+          npx --no-install cap sync android
+
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: 21
+      - name: Prepare Android SDK
+        run: |
+          sdkmanager 'platforms;android-36' 'build-tools;35.0.0'
+          echo "$ANDROID_HOME/build-tools/35.0.0" >> "$GITHUB_PATH"
+      - name: Sign and verify Android APK
+        env:
+          APP_ORIGIN: ${{ vars.APP_ORIGIN }}
+          KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          STORE_PASSWORD: ${{ secrets.ANDROID_STORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+          GOOGLE_SERVICES_JSON_BASE64: ${{ secrets.GOOGLE_SERVICES_JSON_BASE64 }}
+        run: sh ci/android.sh
+
+      - name: Build server from committed files only
+        run: |
+          git archive "$REVISION" | docker build -f apps/web/Dockerfile \
+            --build-arg APP_VERSION="$APP_VERSION" \
+            --label org.opencontainers.image.revision="$REVISION" \
+            -t "$DOCKERHUB_REPOSITORY:$APP_VERSION" -
+
+      # Keep the signed file for recovery if publishing fails partway through.
+      - uses: actions/upload-artifact@v4
+        with:
+          name: apk-${{ env.RELEASE_TAG }}
+          path: dist/shaller-${{ env.RELEASE_TAG }}.apk
+          if-no-files-found: error
+          retention-days: 7
+
+      - name: Publish version commit and Git tag
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh auth setup-git --hostname github.com
+          head=$(git ls-remote --exit-code origin refs/heads/main | cut -f1)
+          [[ $head == "$GITHUB_SHA" ]] || { echo 'main changed, dispatch again' >&2; exit 1; }
+          existing=$(git ls-remote origin "refs/tags/$RELEASE_TAG")
+          [[ -z $existing ]] || { echo 'Release tag already exists' >&2; exit 1; }
+          git push --atomic origin "$REVISION:refs/heads/main" "$REVISION:refs/tags/$RELEASE_TAG"
+
+      - name: Publish server image to Docker Hub
+        env:
+          DOCKERHUB_USERNAME: ${{ secrets.DOCKERHUB_USERNAME }}
+          DOCKERHUB_TOKEN: ${{ secrets.DOCKERHUB_TOKEN }}
+        run: |
+          export DOCKER_CONFIG
+          DOCKER_CONFIG=$(mktemp -d)
+          trap 'rm -rf "$DOCKER_CONFIG"' EXIT
+          printf '%s' "$DOCKERHUB_TOKEN" | docker login --username "$DOCKERHUB_USERNAME" --password-stdin
+          node ci/image.mjs publish
+
+      - name: Release signed APK
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          flags=()
+          if [[ $APP_VERSION == *-SNAPSHOT ]]; then flags+=(--prerelease); fi
+          gh release create "$RELEASE_TAG" --verify-tag "${flags[@]}" \
+            --title "$RELEASE_TAG" --notes "$DOCKERHUB_REPOSITORY:$APP_VERSION ($REVISION)" \
+            "dist/shaller-$RELEASE_TAG.apk"

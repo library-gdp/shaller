@@ -1,21 +1,36 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { directHandler, schedule } from '../apps/web/server.mjs';
+import { requestHandler, schedule } from '../apps/web/server.mjs';
 
-test('only the socket supplies the client address', () => {
+test('ignore untrusted forwarding headers by default', () => {
   const req = {
     headers: {
       'x-forwarded-for': 'spoof', 'x-forwarded-proto': 'http',
-      'x-real-ip': 'spoof', forwarded: 'spoof',
+      'x-real-ip': '192.0.2.1', forwarded: 'spoof',
       'x-shaller-ip': 'spoof', host: 'example.org'
     },
     socket: { remoteAddress: '::1' }
   };
   const res = new Headers();
-  directHandler(request => {
+  requestHandler(request => {
     assert.deepEqual(request.headers, { 'x-shaller-ip': '::1', host: 'example.org' });
   })(req, { setHeader: res.set.bind(res) });
   assert.equal(res.get('Referrer-Policy'), 'no-referrer');
+});
+
+test('only accept a single client IP from the configured reverse proxy', () => {
+  for (const [peer, realIp, expected] of [
+    ['192.0.2.10', '203.0.113.1', '203.0.113.1'],
+    ['::ffff:192.0.2.10', '2001:db8::1', '2001:db8::1'],
+    ['192.0.2.11', '203.0.113.1', '192.0.2.11'],
+    ['192.0.2.10', '203.0.113.1, 203.0.113.2', '192.0.2.10'],
+    ['192.0.2.10', undefined, '192.0.2.10'],
+  ]) {
+    const headers = { 'x-real-ip': realIp, 'x-forwarded-for': '203.0.113.9', 'x-shaller-ip': 'spoof' };
+    const handle = requestHandler(req => req.headers, '192.0.2.10');
+    assert.deepEqual(handle({ headers, socket: { remoteAddress: peer } }, { setHeader() {} }),
+      { 'x-shaller-ip': expected });
+  }
 });
 
 test('jobs run immediately, skip overlap, resume after failure and can stop', async t => {
