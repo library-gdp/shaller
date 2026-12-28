@@ -15,6 +15,9 @@ cd "${SHALLER_DIR:-/srv/shaller}"
 origin=$(sed -n 's/^APP_ORIGIN=//p' server.env)
 [[ $origin =~ ^https://[a-z0-9.-]+$ ]] || { echo 'Invalid APP_ORIGIN in server.env' >&2; exit 1; }
 
+# The deployment host manages this shared network.
+docker network inspect app-services >/dev/null
+
 image="docker.io/$DOCKERHUB_REPOSITORY:$tag"
 docker pull "$image"
 names=$(docker ps -a --format '{{.Names}}')
@@ -25,7 +28,7 @@ fi
 
 # Prepare the replacement before stopping the current service.
 candidate=$(docker create --pull=never --init --restart unless-stopped \
-  --network "${SHALLER_NETWORK:-bridge}" -p 443:443 --env-file "$PWD/server.env" \
+  --network app-services -p 443:443 --env-file "$PWD/server.env" \
   --mount "type=bind,src=$PWD/secrets,dst=/run/shaller,readonly" \
   -e PORT=443 -e TLS_CERT_PATH=/run/shaller/fullchain.pem \
   -e TLS_KEY_PATH=/run/shaller/privkey.pem "$image")

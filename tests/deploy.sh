@@ -11,6 +11,7 @@ cat > "$temp/docker" <<'MOCK'
 #!/usr/bin/env bash
 echo "$*" >> "$CALLS"
 case "$1" in
+  network) [[ $* == 'network inspect app-services' && $FAIL != network ]] ;;
   pull) [[ $FAIL != pull ]] ;;
   create) [[ $FAIL != create ]] || exit 1; echo candidate ;;
   ps) echo "$EXISTING" ;;
@@ -31,18 +32,23 @@ grep -Fq "booleanParam(name: 'SNAPSHOT', defaultValue: false" Jenkinsfile
 grep -Fq 'bash ci/deploy.sh ${params.SNAPSHOT}' Jenkinsfile
 export EXISTING='' FAIL=''
 bash ci/deploy.sh false
+grep -Fxq 'network inspect app-services' "$CALLS"
 grep -Fxq 'pull docker.io/example/server:latest' "$CALLS"
-grep -Eq '^create .* -p 443:443 .* docker.io/example/server:latest$' "$CALLS"
+grep -Eq '^create .* --network app-services -p 443:443 .* docker.io/example/server:latest$' "$CALLS"
 grep -Fxq 'start candidate' "$CALLS"
 if grep -q 'previous' "$CALLS"; then exit 1; fi
 
 export EXISTING=shaller-web
 : > "$CALLS"
-bash ci/deploy.sh true
+SHALLER_NETWORK=bridge bash ci/deploy.sh true
 grep -Fxq 'pull docker.io/example/server:latest-SNAPSHOT' "$CALLS"
-grep -Eq '^create .* docker.io/example/server:latest-SNAPSHOT$' "$CALLS"
+grep -Eq '^create .* --network app-services .* docker.io/example/server:latest-SNAPSHOT$' "$CALLS"
 grep -Fxq 'stop -t 60 shaller-previous' "$CALLS"
 grep -Fxq 'rm shaller-previous' "$CALLS"
+
+: > "$CALLS"
+if FAIL=network bash ci/deploy.sh false; then exit 1; fi
+[[ $(cat "$CALLS") == 'network inspect app-services' ]]
 
 for FAIL in pull create; do
   : > "$CALLS"
