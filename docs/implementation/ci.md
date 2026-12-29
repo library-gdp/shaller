@@ -2,6 +2,10 @@
 
 두 작업은 각각 수동으로 실행한다. [GitHub Actions](../../.github/workflows/release.yml)가 서버 이미지를 Docker Hub에 게시하고 서명한 Android APK를 GitHub Release에 첨부한다. 릴리스 결과를 확인한 뒤 [Jenkins](../../Jenkinsfile)에서 서버만 배포한다.
 
+## 마이그레이션 검사
+
+`main` 대상 PR에서 [Migration safety](../../.github/workflows/migrations.yml)를 실행한다. 이전 SQL과 PR #24 이력 원본, 생성된 스키마 정의, 타입, PostgreSQL 17 통합 시험, 모의 배포, 실제 Docker 배포와 복원 시험을 확인한다. 릴리스 전 이 검사를 필수로 지정한다. 새 SQL은 [작성 절차](data.md#개발자-변경-절차)를 따른다.
+
 ## CI 최초 설정
 
 1. Docker Hub에 서버 저장소를 만든다. **Settings → General → Tag mutability settings**에서 [Specific tags are immutable](https://docs.docker.com/docker-hub/repos/manage/hub-images/immutable-tags/)을 선택하고 `^[0-9]+\.[0-9]+\.[0-9]+$`를 저장한다. 정규 버전만 잠그고 스냅샷과 두 최신 태그는 갱신할 수 있게 둔다.
@@ -71,7 +75,7 @@ Docker 데몬이 실행되는 호스트 OS로 배포하려면 `PROD_HOST=host.do
 
 1. 배포 계정의 `~/.ssh/authorized_keys`에 배포용 공개 키를 등록한다. 이 계정으로 Bash와 Docker CLI를 실행하고 Docker의 `default` 컨텍스트로 로컬 데몬에 접근할 수 있어야 한다.
 2. [운영 절차](operations.md#https-운영)에 따라 Docker 네트워크 `app-services`와 `shaller-net`을 준비한다. Shaller 전용 PostgreSQL 17 DB와 전체 DB를 백업하고 스키마를 변경할 수 있는 계정을 사용한다. 같은 DB에 별도 쓰기 프로세스가 있으면 배포 전에 중지한다.
-3. 대상 노드의 `/srv/shaller` 아래에 다음 파일을 준비한다. 배포 계정에 디렉터리 쓰기와 `server.env` 읽기 권한이 필요하다. `sha256sum`, 백업을 보관할 암호화된 디스크, Docker에 복원 시험용 DB를 만들 여유 공간을 준비한다. 변수의 의미는 [서버 환경 설정](../../apps/web/README.md)을 참고한다.
+3. 대상 노드의 `/srv/shaller` 아래에 다음 파일을 준비한다. 배포 계정에 디렉터리 쓰기와 `server.env` 읽기 권한이 필요하다. `sha256sum`과 `sync`, 백업을 보관할 암호화된 디스크, Docker에 복원 시험용 DB를 만들 여유 공간을 준비한다. 변수의 의미는 [서버 환경 설정](../../apps/web/README.md)을 참고한다.
 
 | 경로 | 내용 |
 | --- | --- |
@@ -85,7 +89,7 @@ Docker 데몬이 실행되는 호스트 OS로 배포하려면 `PROD_HOST=host.do
 1. Jenkins는 같은 Job의 중복 실행을 막고 60분 제한을 둔다. 모든 배포는 같은 대상 노드와 경로를 사용한다. 대상의 `.deploy` 디렉터리 생성이 실패하거나 이전 작업의 컨테이너가 남아 있으면 교체를 시작하지 않는다.
 2. 대상 태그와 `postgres:17`을 받고 각각 이미지 ID를 고정한다. `cloud.mypersonalagent.shaller.migration-cli=1` 라벨이 없는 구버전은 거부한다. 구버전 CLI에서는 `status` 인자도 SQL을 실행할 수 있다.
 3. 두 네트워크, 설정 파일과 연결 문자열을 검사한다. 이번 배포용으로 복사한 같은 `server.env`로 후보를 생성하고 일회성 컨테이너에서 `node apps/web/src/server/db/migrate.ts status`로 현재 DB와 이력을 확인한다.
-4. 기존 `shaller-server` 또는 `shaller-web`을 `shaller-previous`로 바꿔 중지한다. HTTP 쓰기와 스케줄러가 중단된 뒤 `pg_dump -Fc`를 실행한다. `--network none`인 일회성 PostgreSQL 17에 `pg_restore --exit-on-error --no-owner --no-acl`로 전체 복원에 성공해야 다음 단계로 진행한다. 역할, 권한과 외부 설정은 별도 관리한다.
+4. 기존 `shaller-server` 또는 `shaller-web`을 `shaller-previous`로 바꿔 중지한다. HTTP 쓰기와 스케줄러가 중단된 뒤 `pg_dump -Fc`를 실행한다. `--network none`인 일회성 PostgreSQL 17에 `pg_restore --exit-on-error --no-owner --no-acl`로 전체 복원에 성공하고 덤프와 체크섬, 경로를 디스크에 동기화한 뒤 다음 단계로 진행한다. 역할, 권한과 외부 설정은 별도 관리한다.
 5. 후보와 같은 이미지 ID로 일회성 마이그레이션을 실행하고, 별도 `verify` 명령으로 스키마와 데이터를 검증한다. 서버는 `31765` 포트를 호스트에 공개하지 않는다. 후보가 기동한 뒤 내부 `GET /api/health/ready`에서 HTTP 200과 `{"status":"ready"}`를 확인해야 `shaller-server`로 이름을 바꾸고 재시작 정책을 적용한다. 마지막으로 이전 컨테이너를 삭제한다.
 6. [HTTPS 운영 절차](operations.md#https-운영)에 따라 외부 접속과 로그인도 확인한다. 백업은 `backups/<UTC 시각>.<난수>/pre.dump`에 남는다. 같은 경로에서 `sha256sum -c SHA256SUMS`로 확인하고 암호화한 별도 위치로 옮겨 관리한다. 체크섬 파일이 없는 덤프는 검증 완료본으로 사용하지 않는다. 자동 삭제하지 않으므로 보관 기간과 디스크 잔량을 점검한다.
 

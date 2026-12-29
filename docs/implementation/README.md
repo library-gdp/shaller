@@ -22,7 +22,10 @@ flowchart LR
     F -->|Android| A
     J["Jenkins 에이전트"] -->|Docker로 실행| C["배포용 SSH 클라이언트"]
     C -->|SSH| H["대상 노드 · /srv/shaller"]
-    H -->|Docker로 실행| B
+    H -->|백업과 격리 복원 시험| R["일회성 PostgreSQL 17"]
+    H -->|동일 이미지 ID| M["status · migrate · verify"]
+    M -->|shaller-net| D
+    H -->|readiness 통과 후 이름 전환| B
 ```
 
 | 선택안 | 대안과 선택 이유 | 대가 |
@@ -41,7 +44,7 @@ flowchart LR
 | 경로 | 책임과 의존 방향 |
 | --- | --- |
 | `packages/contracts` | 요청·응답 스키마와 오류 코드. 양쪽에서 참조하며 DB 모델을 노출하지 않는다 |
-| `apps/web/server.mjs` | Next.js 준비, 내부 HTTP 요청 수신, 클라이언트 IP 확인과 타이머 시작 |
+| `apps/web/server.mjs` | Next.js 준비, 내부 HTTP 요청 수신, 클라이언트 IP 확인, /api/health/live 및 /api/health/ready 처리, 스키마 확인 후 타이머 작업 실행 |
 | `apps/web/src/app/api/v1/**/route.ts` | 세션 확인, 입력 검증, 오류 변환 후 usecases 호출 |
 | `apps/web/src/server/usecases` | 권한, 트랜잭션과 이벤트 저장 조율. domain 함수와 db 쿼리 사용 |
 | `apps/web/src/server/domain` | membership, meeting, evaluation, board, notifications의 순수 규칙. HTTP·SQL 의존 없음 |
