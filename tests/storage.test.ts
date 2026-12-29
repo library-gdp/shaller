@@ -28,17 +28,17 @@ test('PostgreSQL study boundaries and atomic migrations', async t => {
       };
     },
   } as unknown as Pool;
-  // A collision near the end of the script must roll back earlier DDL and history.
+  // A database with unmanaged tables must fail before executing DDL.
   await db.query('CREATE TABLE delivery (id integer)');
-  await assert.rejects(migrate(pool), { code: '42P07' });
+  await assert.rejects(migrate(pool), /schema/i);
   assert.deepEqual((await db.query(
     "SELECT to_regclass('study') AS study, to_regclass('schema_migrations') AS history",
   )).rows, [{ study: null, history: null }]);
   await db.query('DROP TABLE delivery');
   await migrate(pool);
   await migrate(pool);
-  assert.deepEqual((await db.query('SELECT name FROM schema_migrations')).rows,
-    [{ name: '001_initial.sql' }]);
+  assert.deepEqual((await db.query('SELECT name FROM schema_migrations ORDER BY name')).rows,
+    [{ name: '001_initial.sql' }, { name: '002_user_journey.sql' }]);
   assert.equal(leased, false);
   const study = (id: number, admin: number) => `
     INSERT INTO study (id,admin_id,name,zone,weekday,start_min,enabled,n,m)
@@ -93,4 +93,17 @@ test('PostgreSQL study boundaries and atomic migrations', async t => {
   await db.query("DELETE FROM session WHERE token_hash='first'");
   assert.deepEqual((await db.query('SELECT * FROM delivery')).rows, []);
   assert.equal((await db.query('SELECT id FROM notification')).rows.length, 1);
+});
+
+test('an edited migration fails checksum validation before any DDL', async t => {
+  const { cp, appendFile, mkdtemp, rm } = await import('node:fs/promises');
+  const { tmpdir } = await import('node:os');
+  const { pathToFileURL } = await import('node:url');
+  const { scripts } = await import('../apps/web/src/server/db/migrate.ts');
+  const root = pathToFileURL(await mkdtemp(tmpdir() + '/shaller-') + '/');
+  t.after(() => rm(root, { recursive: true }));
+  await cp(new URL('../apps/web/migrations/', import.meta.url), root, { recursive: true });
+  await scripts(root);
+  await appendFile(new URL('001_initial.sql', root), '-- changed');
+  await assert.rejects(scripts(root), /checksum mismatch/);
 });

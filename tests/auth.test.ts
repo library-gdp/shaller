@@ -297,3 +297,26 @@ test('study isolation, session lifecycle and atomic account commands', { skip: !
   instant += 60000;
   await api(200, 'POST invite/preview', undefined, preview);
 });
+
+test('internal API errors log an opaque request ID and safe route, without user data', async t => {
+  const log = t.mock.method(console, 'error', () => {});
+  const source = new pg.Pool();
+  t.after(() => source.end());
+  t.mock.method(source, 'connect', () => {
+    throw Object.assign(new Error('secret'), { code: '42703', detail: 'secret' });
+  });
+  for (const route of ['sessions', 'studies', 'secret']) {
+    const response = await handle(new Request(url + route + '?secret', {
+      method: 'POST', headers: { 'x-platform': 'android', cookie: 'secret', 'content-type': 'application/json' },
+      body: JSON.stringify({ password: 'secret' }),
+    }), source);
+    assert.deepEqual(await response.json(), { error: 'internal' });
+    assert.equal(response.status, 500);
+    const message = log.mock.calls.at(-1)!.arguments[0];
+    assert.doesNotMatch(message, /secret/);
+    const event = JSON.parse(message);
+    assert.equal(event.requestId, response.headers.get('x-request-id'));
+    assert.equal(event.path, '/api/v1/' + (route === 'secret' ? 'unknown' : route));
+    assert.equal(event.postgres, '42703');
+  }
+});

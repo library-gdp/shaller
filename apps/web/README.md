@@ -1,6 +1,6 @@
 # Shaller 웹 서버 실행
 
-저장소 루트에서 Node.js 24와 PostgreSQL을 사용한다. `npm ci` 후 아래 환경 변수를 설정하고 `npm run migrate`, `npm run build`, `npm start` 순으로 실행한다.
+저장소 루트에서 Node.js 24와 전용 PostgreSQL 17 DB를 사용한다. `npm ci` 후 아래 환경 변수를 설정하고 `npm run migrate`, `npm run build`, `npm start` 순으로 실행한다.
 
 Shaller는 HTTP로 요청을 받는다. 운영 환경에서는 [Nginx Proxy Manager](../../docs/implementation/operations.md#https-운영)가 HTTPS를 처리하고 `app-services` 네트워크를 통해 `http://shaller-server:31765`로 전달한다. 서버 컨테이너는 `shaller-net`을 통해 별도로 운영하는 PostgreSQL에 접속한다. 두 네트워크는 배포 전에 준비한다.
 
@@ -15,11 +15,26 @@ Shaller는 HTTP로 요청을 받는다. 운영 환경에서는 [Nginx Proxy Mana
 | MATERIAL_DISK_PATH | PostgreSQL 디스크 잔량을 확인할 마운트 경로. 기본 현재 디렉터리 |
 | PUSH_TOKEN_KEY | 앱 푸시 토큰 암호화에 사용하는 32바이트 키의 Base64 문자열 |
 | GOOGLE_APPLICATION_CREDENTIALS | Firebase Admin SDK의 서비스 계정 파일 경로. Jenkins 배포에서 `/run/shaller/firebase.json`을 지정하면 `$SHALLER_DIR/secrets/firebase.json`만 읽기 전용으로 마운트한다. |
-| TEST_DATABASE_URL | 통합 시험 전용 PostgreSQL 연결 문자열. 스키마 생성 권한 필요 |
+| TEST_DATABASE_URL | 격리된 통합 시험용 PostgreSQL 연결 문자열. 마이그레이션 시험의 비활성 FK 재현은 일회성 슈퍼유저로만 실행 |
 
 ## 시작과 운영자 복구
 
-이번 버전은 빈 PostgreSQL 데이터베이스 또는 빈 스키마에서 초기 SQL을 적용한다. 기존 `001_initial.sql`이 적용된 스키마에서는 같은 이름의 파일을 다시 실행하지 않으므로 새 스키마를 준비한다. 첫 스터디부터 웹이나 Android 앱의 **스터디 만들기**로 시작한다.
+신규 환경은 전용 빈 DB와 DDL·DML이 가능한 계정을 준비한다. 연결 문자열은 환경 변수로만 주입한다. 저장소 루트에서 아래 명령을 실행한다. 서버 기동 자체는 DDL을 실행하지 않는다. 운영에서는 [Jenkins 자동 배포](../../docs/implementation/ci.md#배포-실행과-복구)를 사용한다.
+
+```sh
+npm ci
+npm run --silent migrate -- status
+npm run migrate
+npm run --silent migrate -- verify
+npm run build
+npm start
+```
+
+별도 터미널에서 `curl -fsS http://127.0.0.1:31765/api/health/live`와 `curl -fsS http://127.0.0.1:31765/api/health/ready`가 각각 `live`, `ready`를 반환하는지 확인한다. HTTPS 프록시 뒤에서 **스터디 만들기**를 사용한다.
+
+기존 환경도 같은 명령을 사용하되 먼저 [상태 판별](../../docs/implementation/data.md#마이그레이션-이력)을 확인하고 쓰기·스케줄러 중단, 백업 및 [격리 복원](../../docs/implementation/operations.md#비용과-복구)을 마친다. 실패하면 배포를 중단한다. 파일이나 이력을 직접 바꾸거나 DB를 비우지 않는다.
+
+개인 링크를 쓰던 스터디는 전환 전에 본인 확인 방법과 연락처를 확보한다. 전환 후 기존 링크와 세션은 만료된다. 운영자부터 아래 절차로 복구하고 일반 구성원에게 각자 복구 링크를 발급한다. **첫 복구에서는 반드시 새 비밀번호를 입력하고 비밀번호 변경 후 로그인하기를 선택한다.** 기존 비밀번호로 진행하면 권한이 소진되어 재발급이 필요하다.
 
 스터디 운영자가 계정 복구를 요청하면 서비스 관리자가 대상 스터디 ID를 확인하고 아래 명령의 숫자 1을 해당 ID로 바꿔 실행한다.
 

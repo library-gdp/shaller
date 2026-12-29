@@ -20,6 +20,13 @@ kill -0 "$pid"
 grep -Eqi '^Set-Cookie: __Host-shaller-csrf=.*; Secure; HttpOnly; SameSite=Lax' <<< "$response"
 grep -q '"csrf":' <<< "$response"
 
+live=$(curl --noproxy '*' -fsS --max-time 5 "$url/api/health/live")
+[[ $live == '{"status":"live"}' ]]
+if [[ -z ${TEST_DATABASE_URL:-} ]]; then
+  unavailable=$(curl --noproxy '*' -sS --max-time 6 -w '%{http_code}' "$url/api/health/ready")
+  [[ $unavailable == '{"status":"unavailable"}503' ]]
+fi
+
 missing=$(curl --noproxy '*' -isS --max-time 5 "$url/__missing_page__")
 grep -Eq '^HTTP/[^ ]+ 404' <<< "$missing"
 grep -Eqi '^Referrer-Policy: no-referrer' <<< "$missing"
