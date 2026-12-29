@@ -1,7 +1,10 @@
 // Trusted Pipeline from SCM. Only the SSH client runs in the deployment container.
 pipeline {
     agent { label 'docker-host' }
-    options { disableConcurrentBuilds() }
+    options {
+        disableConcurrentBuilds()
+        timeout(time: 60, unit: 'MINUTES')
+    }
     environment {
         AGENT_UID = "${sh(script: 'id -u', returnStdout: true).trim()}"
     }

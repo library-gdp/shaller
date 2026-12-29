@@ -37,7 +37,7 @@ REMOTE
   cat ci/deploy.sh
   printf '\n}\n'
   printf '%s\0' "${1:?}" "${SHALLER_DIR:-}" "$DOCKERHUB_REPOSITORY" "$DOCKERHUB_USERNAME" "$DOCKERHUB_PASSWORD"
-} | ssh -F /dev/null -T -o BatchMode=yes -o ConnectTimeout=15 -o IdentitiesOnly=yes -i "$PROD_KEY" \
+} | ssh -F /dev/null -T -o BatchMode=yes -o ConnectTimeout=15 -o ServerAliveInterval=15 -o ServerAliveCountMax=3 -o IdentitiesOnly=yes -i "$PROD_KEY" \
   -o StrictHostKeyChecking=yes -o GlobalKnownHostsFile=/dev/null \
   -o "UserKnownHostsFile=\"$PROD_KNOWN_HOSTS\"" \
   -p "$port" -l "$PROD_USER" -- "$PROD_HOST" 'bash -s'
