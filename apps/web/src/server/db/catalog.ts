@@ -31,6 +31,12 @@ SELECT name, concat_ws('|','trigger',t.tgenabled,
   regexp_replace(pg_get_triggerdef(t.oid),' ON .* FOR ',' FOR '))
 FROM relations r JOIN pg_trigger t ON t.tgrelid=r.oid WHERE NOT t.tgisinternal
 UNION ALL
+SELECT name, 'unexpected rewrite rule'
+FROM relations r JOIN pg_rewrite w ON w.ev_class=r.oid
+UNION ALL
+SELECT name, 'unexpected inheritance'
+FROM relations r JOIN pg_inherits i ON i.inhparent=r.oid OR i.inhrelid=r.oid
+UNION ALL
 SELECT name, 'disabled referential trigger'
 FROM relations r JOIN pg_trigger t ON t.tgrelid=r.oid WHERE t.tgisinternal AND t.tgenabled <> 'O'
 UNION ALL

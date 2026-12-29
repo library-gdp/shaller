@@ -122,6 +122,12 @@ export async function migrate(source = pool) {
       const adopt = state === 'journey' && name === '002_user_journey.sql';
       try {
         if (!adopt) await db.query(sql);
+        if (state === 'legacy' && name === '002_user_journey.sql') {
+          const remaining = await db.query(`SELECT 1 WHERE EXISTS (SELECT FROM session)
+            OR EXISTS (SELECT FROM delivery) OR EXISTS (SELECT FROM study WHERE invite_code IS NOT NULL)
+            OR EXISTS (SELECT FROM member WHERE login_id <> 'legacy-' || id OR octet_length(password_hash) <> 0)`);
+          if (remaining.rows.length) throw new SchemaError('Legacy credential transition incomplete');
+        }
         await db.query('INSERT INTO schema_migrations(name, checksum) VALUES ($1,$2)', [name, checksum]);
       } catch (error) {
         console.error(JSON.stringify({ ...diagnostic(error), file: name, result: 'failed' }));

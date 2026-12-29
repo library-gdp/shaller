@@ -199,6 +199,7 @@ for (const [label, initial, drift] of [
   ['partial migration', original, 'ALTER TABLE member ADD COLUMN login_id text'],
   ['unknown table layout', original, 'DROP TABLE delivery'],
   ['missing default', replacement, 'ALTER TABLE study ALTER COLUMN enabled DROP DEFAULT'],
+  ['unexpected rewrite rule', original, seed + 'CREATE RULE keep_sessions AS ON DELETE TO session DO INSTEAD NOTHING'],
   ['missing trigger', replacement, 'DROP TRIGGER version ON member'],
   ['unknown history', replacement, "INSERT INTO schema_migrations VALUES ('004_unknown.sql')"],
   ['inactive administrator', original, seed + "UPDATE member SET status='left',personal_hash=NULL,left_at=15002,excluded_from=2 WHERE id=1"],
