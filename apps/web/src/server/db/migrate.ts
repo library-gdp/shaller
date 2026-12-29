@@ -76,7 +76,10 @@ export async function status(mode: 'status' | 'verify' | 'ready', source = pool)
     await db.query('SET TRANSACTION READ ONLY');
     await db.query(mode === 'ready' ? "SET LOCAL statement_timeout='3s'" : "SET LOCAL statement_timeout='60s'");
     await db.query(`SELECT pg_advisory_xact_lock_shared(${lock})`);
-    const { state } = await inspect(db);
+    const { state } = await inspect(db).catch(error => {
+      if (source === pool) process.env.SHALLER_SCHEMA_VERSION = 'unknown';
+      throw error;
+    });
     if (source === pool) process.env.SHALLER_SCHEMA_VERSION = state === 'current' ? latest : state;
     if (mode !== 'status' && state !== 'current') throw new SchemaError('Required schema not applied');
     if (state === 'current') {
@@ -84,6 +87,14 @@ export async function status(mode: 'status' | 'verify' | 'ready', source = pool)
         FROM study s JOIN member m ON m.study_id=s.id JOIN meeting r ON r.study_id=s.id
         LEFT JOIN session t ON t.member_id=m.id LEFT JOIN account_recovery a ON a.member_id=m.id
         LIMIT 0`);
+      const grants = await db.query(`SELECT 1 FROM pg_class c
+        WHERE c.relnamespace=current_schema()::regnamespace AND (
+          (c.relkind='S' AND NOT has_sequence_privilege(c.oid,'USAGE'))
+          OR (c.relkind='r' AND c.relname NOT IN ('schema_migrations','legacy_study_schedule','legacy_meeting_schedule')
+            AND (NOT has_table_privilege(c.oid,'SELECT') OR NOT has_table_privilege(c.oid,'INSERT')
+              OR (c.relname NOT IN ('material','rest') AND NOT has_table_privilege(c.oid,'UPDATE'))
+              OR (c.relname IN ('session','account_recovery') AND NOT has_table_privilege(c.oid,'DELETE'))))) LIMIT 1`);
+      if (grants.rows.length) throw new SchemaError('Missing application database privileges');
       if (mode === 'verify') await validateData(db);
     }
     return state;

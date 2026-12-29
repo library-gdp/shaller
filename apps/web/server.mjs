@@ -4,7 +4,7 @@ import { once } from 'node:events';
 import next from 'next';
 import { randomUUID } from 'node:crypto';
 import { diagnostic } from './src/server/diagnostics.ts';
-import { latest, status } from './src/server/db/migrate.ts';
+import { status } from './src/server/db/migrate.ts';
 import { runJobs } from './src/server/jobs/index.ts';
 
 export function schedule(job) {
@@ -27,7 +27,6 @@ export function schedule(job) {
 
 async function checkReady() {
   await status('ready');
-  process.env.SHALLER_SCHEMA_VERSION = latest;
 }
 
 async function health(path, res, probe) {
