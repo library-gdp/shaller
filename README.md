@@ -85,7 +85,7 @@ Agent resource setup
 [OK]     skills       .claude/skills -> .agent/skills
 [OK]     skills       .agents/skills -> .agent/skills
 [SKIP]   rules        .agent/rules does not exist
-[SKIP]   agents       .agent/agents does not exist
+[OK]     agents       .claude/agents -> .agent/agents
 [OK]     commands     .claude/commands -> .agent/commands
 [OK]     commands     .opencode/commands -> .agent/commands
 [OK]     mcp          .mcp.json -> .agent/mcp.json
@@ -138,6 +138,14 @@ Target 경로는 각 에이전트의 공식 탐색 경로를 조사해 정한 �
 - **CLAUDE.md** — Claude Code v2.1.277부터 `AGENTS.md`를 직접 읽으므로 원래는 불필요하다.
   구버전과 `AGENTS.md`를 읽지 못하는 세션을 위해 링크로만 생성하고 커밋하지 않는다.
   `CLAUDE.md`가 있으면 Claude Code는 그 파일만 읽지만, 링크라 내용이 `AGENTS.md`와 같다.
+
+### 웹 UI/UX 리뷰
+
+Claude Code에서 `web-ui-ux-reviewer`에게 화면이나 코드 검토를 요청할 수 있다.
+사용자 여정과 UI의 명확성을 우선하고, 시각적 완성도까지 검토해 개선안과 확인 방법을 제시한다.
+실제 배치나 색상을 검토할 때는 스크린샷을 함께 제공한다.
+
+> web-ui-ux-reviewer로 신규 구성원이 초대 링크를 열고 첫 참석 응답을 저장하는 과정에서 헷갈릴 지점을 검토해 줘.
 
 ### MCP 처리
 
@@ -301,6 +309,7 @@ Claude Code에서는 deny rule에 더해 `PreToolUse` 훅이 명령을 파싱해
 ```text
 AGENTS.md                                 # 모든 에이전트 공통 진입점 (committed)
 .agent/                                   # 벤더 중립 정본 (committed)
+  agents/web-ui-ux-reviewer.md            # Shaller 웹 사용자 여정과 UI/UX 리뷰
   skills/project-documentation/
     SKILL.md                              # 문서화 Rule 정본
     references/document-types.md          # 문서 9종별 판정 기준
