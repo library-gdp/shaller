@@ -26,6 +26,9 @@ export async function scripts(root = directory) {
 }
 
 async function inspect(db: PoolClient): Promise<{ state: State; applied: number }> {
+  const settings = await db.query(`SELECT 1 WHERE current_setting('session_replication_role') <> 'origin'
+    OR current_setting('default_transaction_read_only') = 'on' OR pg_is_in_recovery()`);
+  if (settings.rows.length) throw new SchemaError('Unsafe replication or read-only database mode');
   const { schema_migrations: history, ...actual } = await catalog(db);
   if (!history && !Object.keys(actual).length) {
     const { rows } = await db.query(`SELECT current_schema() AS target, to_regclass('schema_migrations') AS visible`);
@@ -71,9 +74,10 @@ export async function status(mode: 'status' | 'verify' | 'ready', source = pool)
   if (mode !== 'ready') await scripts();
   return transaction(async db => {
     await db.query('SET TRANSACTION READ ONLY');
-    await db.query("SET LOCAL statement_timeout='3s'");
+    await db.query(mode === 'ready' ? "SET LOCAL statement_timeout='3s'" : "SET LOCAL statement_timeout='60s'");
     await db.query(`SELECT pg_advisory_xact_lock_shared(${lock})`);
     const { state } = await inspect(db);
+    if (source === pool) process.env.SHALLER_SCHEMA_VERSION = state === 'current' ? latest : state;
     if (mode !== 'status' && state !== 'current') throw new SchemaError('Required schema not applied');
     if (state === 'current') {
       await db.query(`SELECT s.invite_code,m.login_id,m.password_hash,r.starts

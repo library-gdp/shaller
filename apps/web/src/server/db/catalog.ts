@@ -8,14 +8,14 @@ export const sha256 = (value: string) => createHash('sha256').update(value).dige
 // OIDs and the schema name. NOT NULL is in pg_attribute even on PostgreSQL 18.
 export const catalogSql = `
 WITH relations AS (
-  SELECT oid, relname::text AS name, relkind, relrowsecurity
+  SELECT oid, relname::text AS name, relkind, relrowsecurity, relpersistence
   FROM pg_class WHERE relnamespace=current_schema()::regnamespace
     AND relkind IN ('r','p','v','m','f')
 )
-SELECT name, concat_ws('|','table',relkind,relrowsecurity) AS definition FROM relations
+SELECT name, concat_ws('|','table',relkind,relrowsecurity,relpersistence) AS definition FROM relations
 UNION ALL
 SELECT name, concat_ws('|','column',a.attname,format_type(a.atttypid,a.atttypmod),
-  a.attnotnull,a.attidentity,a.attgenerated,pg_get_expr(d.adbin,d.adrelid))
+  a.attnotnull,a.attidentity,a.attgenerated,a.attcollation::regcollation,pg_get_expr(d.adbin,d.adrelid))
 FROM relations r JOIN pg_attribute a ON a.attrelid=r.oid
 LEFT JOIN pg_attrdef d ON d.adrelid=r.oid AND d.adnum=a.attnum
 WHERE a.attnum>0 AND NOT a.attisdropped
@@ -30,6 +30,12 @@ UNION ALL
 SELECT name, concat_ws('|','trigger',t.tgenabled,
   regexp_replace(pg_get_triggerdef(t.oid),' ON .* FOR ',' FOR '))
 FROM relations r JOIN pg_trigger t ON t.tgrelid=r.oid WHERE NOT t.tgisinternal
+UNION ALL
+SELECT name, 'disabled referential trigger'
+FROM relations r JOIN pg_trigger t ON t.tgrelid=r.oid WHERE t.tgisinternal AND t.tgenabled <> 'O'
+UNION ALL
+SELECT c.relname::text, concat_ws('|','sequence',s.seqincrement,s.seqmin,s.seqmax,s.seqcycle)
+FROM pg_class c JOIN pg_sequence s ON s.seqrelid=c.oid WHERE c.relnamespace=current_schema()::regnamespace
 UNION ALL
 SELECT p.proname::text, concat_ws('|','function',p.prosrc,p.prosecdef,l.lanname)
 FROM pg_proc p JOIN pg_language l ON p.prolang=l.oid

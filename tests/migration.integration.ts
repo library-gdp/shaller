@@ -224,3 +224,16 @@ test('post-deployment schema drift fails readiness, verification and migration',
   }
   await assert.rejects(migrate(db), /schema/i);
 });
+
+test('disabled FK triggers or replica sessions cannot strand old deliveries', async t => {
+  const db = await database(t, original, 1);
+  await db.query(seed);
+  await db.query("SET session_replication_role='replica'");
+  await assert.rejects(migrate(db), /replication/);
+  await db.query("RESET session_replication_role");
+  await db.query('ALTER TABLE session DISABLE TRIGGER ALL; ALTER TABLE session ENABLE TRIGGER version');
+  await assert.rejects(status('status', db), /schema/);
+  await assert.rejects(migrate(db), /schema/);
+  assert.equal((await db.query('SELECT FROM session')).rowCount, 1);
+  assert.equal((await db.query('SELECT FROM delivery')).rowCount, 1);
+});
