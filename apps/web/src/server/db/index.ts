@@ -7,7 +7,7 @@ types.setTypeParser(pg.types.builtins.INT8, value => {
   return number;
 });
 
-export const pool = new pg.Pool({ connectionString: process.env.DATABASE_URL, types });
+export const pool = new pg.Pool({ connectionString: process.env.DATABASE_URL, connectionTimeoutMillis: 3000, types });
 pool.on('error', () => console.error('Idle PostgreSQL connection lost'));
 
 export async function transaction<T>(

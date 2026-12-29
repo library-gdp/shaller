@@ -1,3 +1,5 @@
+import { randomUUID } from 'node:crypto';
+import { diagnostic } from '../diagnostics.ts';
 import { responseSchemas } from '../../../../../packages/contracts/responses.ts';
 import { pool, transaction } from '../db/index.ts';
 import { accounts } from './accounts.ts';
@@ -62,7 +64,6 @@ function failure(error: unknown): Response {
   if (error instanceof ApiError) return Response.json({ error: error.message }, { status: error.status });
   const code = (error as { code?: string })?.code;
   if (code === '22021' || code === '22P02') return failure(new ApiError(422));
-  console.error('API request failed');
   return Response.json({ error: 'internal' }, { status: 500 });
 }
 
@@ -118,9 +119,27 @@ async function dispatch(request: Request, source: typeof pool, log: (event: Audi
   }, source);
 }
 
+// Log templates only. Arbitrary path segments and query strings can contain secrets.
+function routeName(request: Request) {
+  const route = new URL(request.url).pathname.slice('/api/v1/'.length)
+    .replace(/\/(?:\d+|[\da-f-]{36})(?=\/|$)/gi, '/:id');
+  const routes = ['sessions', 'studies', 'join', 'invite/preview', 'recovery/open', 'recovery/finish',
+    'sessions/current', 'me/leave', 'members/:id/expel', 'me/rest', 'me/rest/:id', 'posts/:id'];
+  return routes.includes(route) || Object.hasOwn(responseSchemas, request.method + ' ' + route)
+    ? '/api/v1/' + route : '/api/v1/unknown';
+}
+
 export async function handle(request: Request, source = pool): Promise<Response> {
   let event: Audit | undefined;
-  const response = await dispatch(request, source, entry => { event = entry; }).catch(failure);
+  const requestId = randomUUID();
+  const response = await dispatch(request, source, entry => { event = entry; }).catch(error => {
+    const result = failure(error);
+    if (result.status >= 500) console.error(JSON.stringify({
+      ...diagnostic(error), requestId, method: request.method, path: routeName(request), status: result.status,
+    }));
+    return result;
+  });
+  response.headers.set('X-Request-Id', requestId);
   if (event) console.info(JSON.stringify({ ...event, status: response.status }));
   response.headers.set('Cache-Control', 'no-store');
   response.headers.set('Vary', 'Origin');

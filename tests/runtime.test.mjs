@@ -46,7 +46,9 @@ test('jobs run immediately, skip overlap, resume after failure and can stop', as
   assert.equal(calls, 1);
   gate.reject(new Error('secret'));
   await Promise.resolve();
-  assert.deepEqual(log.mock.calls[0].arguments, ['Scheduled work failed']);
+  const message = log.mock.calls[0].arguments[0];
+  assert.equal(JSON.parse(message).result, 'failed');
+  assert.doesNotMatch(message, /secret/);
   t.mock.timers.tick(59_999);
   assert.equal(calls, 1);
   t.mock.timers.tick(1);
@@ -54,5 +56,29 @@ test('jobs run immediately, skip overlap, resume after failure and can stop', as
   stop();
   await Promise.resolve();
   t.mock.timers.tick(60_000);
+  assert.equal(calls, 2);
+});
+
+test('live skips PostgreSQL, ready fails closed and never exposes driver details', async t => {
+  const log = t.mock.method(console, 'error', () => {});
+  let calls = 0;
+  const route = requestHandler(assert.fail, undefined, async () => {
+    if (++calls === 2) throw Object.assign(new Error('postgres://secret'), { code: '42703' });
+  });
+  for (const [path, code, status] of [['live', 200, 'live'], ['ready', 200, 'ready'], ['ready', 503, 'unavailable']]) {
+    const headers = new Headers();
+    let body;
+    const response = { setHeader: headers.set.bind(headers), end: value => { body = value; }, statusCode: 200 };
+    await route({ method: 'GET', url: '/api/health/' + path + '?secret', headers: {}, socket: {} }, response);
+    assert.equal(response.statusCode, code);
+    assert.deepEqual(JSON.parse(body), { status });
+    assert.equal(headers.get('cache-control'), 'no-store');
+    if (code === 503) {
+      const message = log.mock.calls[0].arguments[0];
+      assert.doesNotMatch(message, /secret/);
+      assert.equal(JSON.parse(message).requestId, headers.get('x-request-id'));
+      assert.equal(JSON.parse(message).postgres, '42703');
+    }
+  }
   assert.equal(calls, 2);
 });
