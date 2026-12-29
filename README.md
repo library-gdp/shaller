@@ -32,7 +32,7 @@ Select the agents to set up (any number):
   Up/Down move  Space toggle  a all/none  Enter confirm  q cancel
 
   > [x] Claude Code   .claude/, .mcp.json, CLAUDE.md
-    [x] Codex         .agents/skills, .codex/rules
+    [x] Codex         .agents/skills, .codex/rules, .codex/agents
     [x] OpenCode      .agents/skills, .opencode/commands, opencode.json
 ```
 
@@ -86,6 +86,7 @@ Agent resource setup
 [OK]     skills       .agents/skills -> .agent/skills
 [SKIP]   rules        .agent/rules does not exist
 [OK]     agents       .claude/agents -> .agent/agents
+[OK]     agents       .codex/agents -> .agent/agents
 [OK]     commands     .claude/commands -> .agent/commands
 [OK]     commands     .opencode/commands -> .agent/commands
 [OK]     mcp          .mcp.json -> .agent/mcp.json
@@ -110,6 +111,7 @@ Done.
 | `.agent/skills` | `.agents/skills` | Codex 또는 OpenCode | Codex, opencode |
 | `.agent/rules` | `.claude/rules` | Claude Code | Claude Code |
 | `.agent/agents` | `.claude/agents` | Claude Code | Claude Code (subagents) |
+| `.agent/agents` | `.codex/agents` | Codex | Codex (subagents) |
 | `.agent/commands` | `.claude/commands` | Claude Code | Claude Code |
 | `.agent/commands` | `.opencode/commands` | OpenCode | opencode |
 | `.agent/mcp.json` | `.mcp.json` | Claude Code | Claude Code (project MCP) |
@@ -129,8 +131,10 @@ Target 경로는 각 에이전트의 공식 탐색 경로를 조사해 정한 �
   `.opencode/skills`, `.claude/skills`, `.agents/skills`를 모두 스캔하므로 별도 링크가 필요 없다.
   OpenCode만 선택해도 `.agents/skills`를 만들므로 opencode는 항상 스킬을 읽는다.
   세 에이전트 모두 `SKILL.md` + `name`/`description` frontmatter 형식이 같고 symlink를 따른다.
-- **Rules / Subagents** — Claude Code 전용 기능이다. `.claude/rules`는 `.md`를 재귀 탐색하며
-  `paths` frontmatter로 특정 파일에만 적용할 수 있다. subagent는 `.claude/agents/*.md`다.
+- **Rules** — Claude Code는 `.claude/rules`에서 `.md`를 재귀 탐색하며
+  `paths` frontmatter로 특정 파일에만 적용할 수 있다.
+- **Subagents** — [Claude Code](https://code.claude.com/docs/en/sub-agents)는 `.claude/agents/*.md`,
+  [Codex](https://developers.openai.com/codex/subagents/)는 `.codex/agents/*.toml`을 읽는다.
 - **Commands** — Claude Code는 `.claude/commands`, opencode는 `.opencode/commands`다.
   **Codex는 project-scoped custom prompt를 지원하지 않는다**(user-level `~/.codex/prompts/`만
   지원하며, 해당 기능 자체가 skill로 대체되며 deprecated). 따라서 Codex용 command 링크는 없고,
@@ -138,6 +142,14 @@ Target 경로는 각 에이전트의 공식 탐색 경로를 조사해 정한 �
 - **CLAUDE.md** — Claude Code v2.1.277부터 `AGENTS.md`를 직접 읽으므로 원래는 불필요하다.
   구버전과 `AGENTS.md`를 읽지 못하는 세션을 위해 링크로만 생성하고 커밋하지 않는다.
   `CLAUDE.md`가 있으면 Claude Code는 그 파일만 읽지만, 링크라 내용이 `AGENTS.md`와 같다.
+
+### 모바일 UI/UX 리뷰
+
+Claude Code와 Codex에서 `mobile-ui-ux-reviewer`에게 Shaller Android 앱이나 모바일 웹 검토를 요청한다.
+두 도구는 [같은 평가 기준](.agent/agents/mobile-ui-ux-reviewer.md)을 사용한다.
+화면 크기와 조작 전후 스크린샷을 함께 주면 실제 배치와 상태 변화를 검토할 수 있다.
+
+> mobile-ui-ux-reviewer에게 Android 앱에서 발표 신청 후 파일 선택을 취소하고 다시 첨부하는 여정을 검토해 달라고 해 줘. 어디서 신청 상태를 오해할 수 있는지, 어떻게 고치고 확인할지 알려 줘.
 
 ### 웹 UI/UX 리뷰
 
@@ -309,6 +321,8 @@ Claude Code에서는 deny rule에 더해 `PreToolUse` 훅이 명령을 파싱해
 ```text
 AGENTS.md                                 # 모든 에이전트 공통 진입점 (committed)
 .agent/                                   # 벤더 중립 정본 (committed)
+  agents/mobile-ui-ux-reviewer.md         # Shaller 모바일 UI/UX 리뷰 기준과 Claude Code 정의
+  agents/mobile-ui-ux-reviewer.toml       # 같은 기준을 참조하는 Codex 정의
   agents/web-ui-ux-reviewer.md            # Shaller 웹 사용자 여정과 UI/UX 리뷰
   skills/project-documentation/
     SKILL.md                              # 문서화 Rule 정본

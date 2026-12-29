@@ -35,7 +35,7 @@ $ErrorActionPreference = 'Stop'
 
 $AgentCatalog = @(
     @{ Id = 'claude';   Label = 'Claude Code'; Hint = '.claude/, .mcp.json, CLAUDE.md'                    }
-    @{ Id = 'codex';    Label = 'Codex';       Hint = '.agents/skills, .codex/rules'                      }
+    @{ Id = 'codex';    Label = 'Codex';       Hint = '.agents/skills, .codex/rules, .codex/agents'       }
     @{ Id = 'opencode'; Label = 'OpenCode';    Hint = '.agents/skills, .opencode/commands, opencode.json' }
 )
 
@@ -52,6 +52,7 @@ $DirectoryLinks = @(
     @{ Name = 'skills';   Agents = @('codex', 'opencode'); Source = '.agent/skills';   Target = '.agents/skills'     }
     @{ Name = 'rules';    Agents = @('claude');            Source = '.agent/rules';    Target = '.claude/rules'      }
     @{ Name = 'agents';   Agents = @('claude');            Source = '.agent/agents';   Target = '.claude/agents'     }
+    @{ Name = 'agents';   Agents = @('codex');             Source = '.agent/agents';   Target = '.codex/agents'      }
     @{ Name = 'commands'; Agents = @('claude');            Source = '.agent/commands'; Target = '.claude/commands'   }
     @{ Name = 'commands'; Agents = @('opencode');          Source = '.agent/commands'; Target = '.opencode/commands' }
 )

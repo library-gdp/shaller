@@ -28,7 +28,7 @@ agent_ids=(claude codex opencode)
 agent_labels=('Claude Code' 'Codex' 'OpenCode')
 agent_hints=(
   '.claude/, .mcp.json, CLAUDE.md'
-  '.agents/skills, .codex/rules'
+  '.agents/skills, .codex/rules, .codex/agents'
   '.agents/skills, .opencode/commands, opencode.json'
 )
 
@@ -46,6 +46,7 @@ skills|claude|.agent/skills|.claude/skills
 skills|codex,opencode|.agent/skills|.agents/skills
 rules|claude|.agent/rules|.claude/rules
 agents|claude|.agent/agents|.claude/agents
+agents|codex|.agent/agents|.codex/agents
 commands|claude|.agent/commands|.claude/commands
 commands|opencode|.agent/commands|.opencode/commands
 MAP
