@@ -9,7 +9,7 @@
 ## CI 최초 설정
 
 1. Docker Hub에 서버 저장소를 만든다. **Settings → General → Tag mutability settings**에서 [Specific tags are immutable](https://docs.docker.com/docker-hub/repos/manage/hub-images/immutable-tags/)을 선택하고 `^[0-9]+\.[0-9]+\.[0-9]+$`를 저장한다. 정규 버전만 잠그고 스냅샷과 두 최신 태그는 갱신할 수 있게 둔다.
-2. 저장소에서 Actions를 활성화한다. 워크플로의 `GITHUB_TOKEN`에 `contents: write`가 필요하다. 브랜치·태그 규칙이 이 작업의 `main` 버전 커밋과 Git 태그 생성, 릴리스 게시를 허용하는지 확인한다.
+2. 저장소에서 Actions를 활성화한다. 워크플로의 `GITHUB_TOKEN`에 `contents: write`가 필요하다. 브랜치·태그 규칙이 이 작업의 `main` 버전 커밋과 Git 태그 생성, 릴리스 게시를 허용하는지 확인한다. 스냅샷을 다시 게시하려면 `v*-SNAPSHOT` 태그와 사전 릴리스의 첨부 파일을 수정할 수 있어야 한다.
 3. **Settings → Secrets and variables → Actions**에 다음 값을 등록한다. 서명 키와 Firebase 설정은 저장소에 커밋하지 않는다.
 
 | 구분 | 이름 | 값 |
@@ -26,8 +26,9 @@
 
 1. [이미지 게시 스크립트](../../ci/image.mjs)가 버전과 기존 태그를 확인한다. [VERSION](../../VERSION)이 바뀌면 해당 파일만 로컬에 커밋하고, 같으면 기존 커밋을 사용한다.
 2. 타입 검사와 테스트 후 [서명 스크립트](../../ci/android.sh)가 입력값을 앱의 `versionName`으로 사용해 APK를 만들고 서명을 검증한다. [서버 이미지](../../apps/web/Dockerfile)는 해당 커밋의 `git archive`로 빌드하므로 APK와 임시 서명 파일은 포함되지 않는다.
-3. APK를 Actions 아티팩트로 7일간 보관하도록 설정한다. 실행 중 `main`이 바뀌었거나 Git 태그가 이미 있으면 게시를 중단한다. 그 외에는 `main`과 Git 태그를 한 번에 갱신한 후 Docker Hub 태그를 다시 확인하고 이미지를 게시한다.
-4. 정규 릴리스는 `v0.0.33`처럼, 스냅샷은 실행마다 `v0.0.34-SNAPSHOT-<run_id>.<run_attempt>` 형식의 사전 릴리스로 게시한다. GitHub Release에 `shaller-<Git 태그>.apk`가 있고 Git 태그의 SHA가 릴리스 본문 및 이미지의 `org.opencontainers.image.revision`과 일치하는지 확인한다.
+3. 실행 시도별로 APK를 Actions 아티팩트에 7일간 보관한다. 실행 중 `main`이 바뀌었거나 정규 버전 태그가 이미 있으면 게시를 중단한다. 새 태그는 `main`과 함께 한 번에 게시한다. 기존 스냅샷 태그는 `main`을 게시한 뒤 새 커밋으로 전진시킨다. 이어서 Docker Hub 태그를 다시 확인하고 이미지를 게시한다.
+4. 정규 버전은 `v0.0.33`처럼 게시한다. 스냅샷은 버전별로 `v0.0.34-SNAPSHOT`처럼 태그와 사전 릴리스를 하나씩 유지한다. 같은 버전을 다시 게시하면 커밋이 같아도 기존 릴리스의 APK와 본문을 갱신한다. 과거에 실행 번호를 붙여 게시한 태그와 릴리스는 그대로 남는다.
+5. GitHub Release에 `shaller-<Git 태그>.apk`가 있고 Git 태그의 SHA가 릴리스 본문 및 이미지의 `org.opencontainers.image.revision`과 일치하는지 확인한다.
 
 ### Docker Hub 태그 예시
 
@@ -47,6 +48,7 @@ Git, Docker Hub, GitHub Release는 각각 결과가 남는다. 배포를 보류�
 | 확인한 상태 | 조치 |
 | --- | --- |
 | Git 태그 생성 전 실패 | 설정과 빌드 오류를 수정하고 최신 `main`에서 새로 실행한다. |
+| 스냅샷 갱신 중 실패 | 태그와 사전 릴리스 수정 권한을 확인한다. APK 교체 시 기존 파일을 먼저 삭제하므로 업로드 실패 후 첨부가 비어 있을 수 있다. 최신 `main`에서 같은 버전으로 새로 실행한 뒤 태그, 이미지, 릴리스 본문과 APK를 대조한다. |
 | Git 태그는 있고 버전 이미지가 없음 | Docker Hub 인증과 권한을 확인한다. 정규 버전은 새 번호로 실행한다. 스냅샷은 같은 버전으로 새로 실행할 수 있다. |
 | 버전 이미지만 게시되고 최신 태그 갱신 실패 | 다른 게시를 멈추고 전체 버전 목록을 다시 비교한다. 누락된 최신 태그만 해당 최고 버전 이미지에 붙여 게시하고 digest 일치를 확인한다. 정규 버전 이미지를 덮어쓰지 않는다. |
 | 릴리스 또는 APK 누락 | 같은 SHA의 Git 태그와 이미지를 확인하고 해당 실행의 보관 APK로 릴리스 초안 또는 첨부를 마무리한다. 원본을 확인할 수 없으면 새 릴리스를 만든다. |
