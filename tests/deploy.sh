@@ -103,12 +103,18 @@ case "$1" in
       *) exit 1 ;;
     esac ;;
   start) [[ $2 != candidate || $FAIL != start ]] ;;
-  rename|stop|rm|update) ;;
+  rename)
+    if [[ $FAIL == rename-hup && $2 == shaller-server ]]; then kill -HUP "$PPID"; fi ;;
+  stop|rm|update) ;;
   *) echo "Unexpected command $*" >&2; exit 1 ;;
 esac
 MOCK
 printf '#!/bin/sh\nexit 0\n' > "$temp/sleep"
-chmod +x "$temp"/{ssh,docker,sleep}
+cat > "$temp/sync" <<'MOCK'
+#!/usr/bin/env bash
+[[ $FAIL != sync && -s "$(cat .deploy/backup)/SHA256SUMS" ]]
+MOCK
+chmod +x "$temp"/{ssh,docker,sleep,sync}
 
 check_server() {
   grep -Fxq 'network inspect app-services shaller-net' "$CALLS"
@@ -194,7 +200,7 @@ done
 
 # Backup/restore failure never starts a migration. If the transaction failed
 # and schema status remained unchanged, bring back the original server.
-for failure in backup restore migrate; do
+for failure in rename-hup backup restore sync migrate; do
   reset_calls
   if FAIL=$failure bash ci/deploy-ssh.sh false; then exit 1; fi
   [[ ! -e $temp/.deploy && ! -e $CALLS.commit ]]

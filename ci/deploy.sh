@@ -120,12 +120,14 @@ ref="docker.io/$DOCKERHUB_REPOSITORY:$tag"
 unset DOCKERHUB_USERNAME DOCKERHUB_PASSWORD
 image=$(docker image inspect --format '{{.Id}}' "$ref")
 pg=$(docker image inspect --format '{{.Id}}' postgres:17)
-echo "$image" > .deploy/image
 # Older images silently treat "status" as a request to run migrations.
 [[ $(docker image inspect --format '{{index .Config.Labels "cloud.mypersonalagent.shaller.migration-cli"}}' "$image") == 1 ]] ||
   { echo 'Image does not support read-only preflight' >&2; exit 1; }
 
+echo "$image" > .deploy/image
+
 stage configuration
+command -v sync >/dev/null
 command -v sha256sum >/dev/null
 docker network inspect app-services shaller-net >/dev/null
 cat server.env > .deploy/server.env
@@ -183,8 +185,10 @@ stage stop
 if grep -Fxq "$current" <<< "$names"; then
   running=$(docker inspect --format '{{.State.Running}}' "$current")
   if [[ $before == current && $running == true ]] && ready "$current"; then old_ready=true; fi
-  docker rename "$current" shaller-previous
+  # Record intent first. A signal can arrive after Docker changed the name
+  # but before its client returned. An uncertain reversal must keep the lock.
   previous=true
+  docker rename "$current" shaller-previous
   docker stop -t 60 shaller-previous
   [[ $(docker inspect --format '{{.State.Running}}' shaller-previous) == false ]]
 fi
@@ -210,6 +214,13 @@ docker run --rm --name shaller-restore --network none --log-driver=none -i \
     exit 1
   ' < "$backup/pre.dump" 2>/dev/null
 (cd "$backup" && sha256sum pre.dump > SHA256SUMS)
+# Read-back alone may have come from the page cache. Flush the archive and
+# directory entries before any incompatible transaction can commit.
+if [[ $(uname -s) == Linux ]]; then
+  sync "$backup/pre.dump" "$backup/SHA256SUMS" "$backup" backups .deploy .
+else
+  sync
+fi
 echo "Verified backup: $backup" >&2
 
 stage migrate
