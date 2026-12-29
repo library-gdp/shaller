@@ -42,17 +42,13 @@ jobs:
 
       - name: Prepare version commit
         run: |
-          tag="v$APP_VERSION"
-          if [[ $APP_VERSION == *-SNAPSHOT ]]; then
-            tag+="-$GITHUB_RUN_ID.$GITHUB_RUN_ATTEMPT"
-          fi
           printf '%s\n' "$APP_VERSION" > VERSION
           if ! git diff --quiet -- VERSION; then
             git config user.name 'github-actions[bot]'
             git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
             git commit -m "chore(release): $APP_VERSION" -- VERSION
           fi
-          echo "RELEASE_TAG=$tag" >> "$GITHUB_ENV"
+          echo "RELEASE_TAG=v$APP_VERSION" >> "$GITHUB_ENV"
           echo "REVISION=$(git rev-parse HEAD)" >> "$GITHUB_ENV"
 
       - name: Test and prepare Capacitor
@@ -92,7 +88,7 @@ jobs:
       # Keep the signed file for recovery if publishing fails partway through.
       - uses: actions/upload-artifact@v4
         with:
-          name: apk-${{ env.RELEASE_TAG }}
+          name: apk-${{ env.RELEASE_TAG }}-${{ github.run_attempt }}
           path: dist/shaller-${{ env.RELEASE_TAG }}.apk
           if-no-files-found: error
           retention-days: 7
@@ -104,9 +100,19 @@ jobs:
           gh auth setup-git --hostname github.com
           head=$(git ls-remote --exit-code origin refs/heads/main | cut -f1)
           [[ $head == "$GITHUB_SHA" ]] || { echo 'main changed, dispatch again' >&2; exit 1; }
-          existing=$(git ls-remote origin "refs/tags/$RELEASE_TAG")
-          [[ -z $existing ]] || { echo 'Release tag already exists' >&2; exit 1; }
-          git push --atomic origin "$REVISION:refs/heads/main" "$REVISION:refs/tags/$RELEASE_TAG"
+          existing=$(git ls-remote origin "refs/tags/$RELEASE_TAG" | cut -f1)
+          if [[ -z $existing ]]; then
+            git push --atomic origin "$REVISION:refs/heads/main" "$REVISION:refs/tags/$RELEASE_TAG"
+          elif [[ $APP_VERSION == *-SNAPSHOT ]]; then
+            git push origin "$REVISION:refs/heads/main"
+            if [[ $existing != "$REVISION" ]]; then
+              # Only advance the snapshot tag along main's history.
+              gh api --method PATCH "repos/{owner}/{repo}/git/refs/tags/$RELEASE_TAG" -f sha="$REVISION"
+            fi
+          else
+            echo 'Release tag already exists' >&2
+            exit 1
+          fi
 
       - name: Publish server image to Docker Hub
         env:
@@ -123,8 +129,19 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          flags=()
-          if [[ $APP_VERSION == *-SNAPSHOT ]]; then flags+=(--prerelease); fi
-          gh release create "$RELEASE_TAG" --verify-tag "${flags[@]}" \
-            --title "$RELEASE_TAG" --notes "$DOCKERHUB_REPOSITORY:$APP_VERSION ($REVISION)" \
-            "dist/shaller-$RELEASE_TAG.apk"
+          apk="dist/shaller-$RELEASE_TAG.apk"
+          flags=(--verify-tag --title "$RELEASE_TAG" --notes "$DOCKERHUB_REPOSITORY:$APP_VERSION ($REVISION)")
+          if [[ $APP_VERSION == *-SNAPSHOT ]]; then
+            flags+=(--prerelease)
+            # A missing release returns null. A failed lookup must stop publication.
+            release_id=$(gh api graphql -F owner='{owner}' -F repo='{repo}' -f tag="$RELEASE_TAG" \
+              -f query='query($owner:String!, $repo:String!, $tag:String!) {
+                repository(owner:$owner, name:$repo) { release(tagName:$tag) { id } }
+              }' --jq '.data.repository.release.id // empty')
+            if [[ -n $release_id ]]; then
+              gh release upload "$RELEASE_TAG" "$apk" --clobber
+              gh release edit "$RELEASE_TAG" "${flags[@]}" --draft=false
+              exit 0
+            fi
+          fi
+          gh release create "$RELEASE_TAG" "${flags[@]}" "$apk"
