@@ -1,22 +1,28 @@
 'use client';
 
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Activity as KeepState, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { Bell, CalendarDays, CircleEllipsis, History, Megaphone, Settings2, UsersRound } from 'lucide-react';
-import type { Account, Api, ScreenProps } from './types.ts';
+import type { Account, Api, ListPosition, ScreenProps } from './types.ts';
 import type { Platform } from './platform.ts';
 import { accessLink, client, failure } from './api.ts';
-import { message } from './Common.tsx';
+import { message, restorePosition } from './Common.tsx';
 import Activity from './Activity.tsx';
 import Access, { type Entry, type Recovery } from './Access.tsx';
 import Board from './Board.tsx';
 import Settings from './Settings.tsx';
 import { Inbox, Profile } from './Profile.tsx';
+import StudyArt from './StudyArt.tsx';
 
 const tabs = [
   ['current', '현재', CalendarDays], ['history', '기록', History], ['members', '구성원', UsersRound],
   ['board', '게시판', Megaphone], ['more', '더보기', CircleEllipsis],
 ] as const;
-type Page = ScreenProps['page'] | 'board' | 'more' | 'settings' | 'inbox';
+type Page = Exclude<ScreenProps['page'], 'meeting'> | 'board' | 'more' | 'settings' | 'inbox';
+type Route = { page: Page; id?: number; meeting?: number };
+const titles = {
+  current: '현재 회차', history: '기록', members: '구성원', board: '게시판', more: '내 설정',
+  settings: '운영 설정', inbox: '알림함',
+};
 
 function Brand() {
   return <div className="brand"><span aria-hidden="true"><i/><i/><i/></span>Shaller</div>;
@@ -80,11 +86,13 @@ export default function App({ platform }: { platform?: Platform }) {
     const id = epoch.current;
     return client(platform, member, () => id === epoch.current, () => void enter());
   }, [platform, member, enter, entry?.api]);
-  if (!entry?.account) return <main className="access"><section className="panel stack">
-    <Brand/>
-    {entry ? <Access key={epoch.current} entry={entry} enter={() => void enter()}
-      recovered={() => void enter(undefined, true)} platform={platform}/>
-      : <p role="status">접속 확인 중…</p>}
+  if (!entry?.account) return <main className="access"><section className="panel entry-card">
+    <div className="entry-intro"><Brand/><StudyArt/></div>
+    <div className="stack entry-body">
+      {entry ? <Access key={epoch.current} entry={entry} enter={() => void enter()}
+        recovered={() => void enter(undefined, true)} platform={platform}/>
+        : <p role="status">접속 확인 중…</p>}
+    </div>
   </section></main>;
   return <Workspace key={epoch.current} initial={entry.account} api={api} enter={enter}
     platform={platform} device={device} push={push} clearPush={() => setPush(undefined)}/>;
@@ -95,13 +103,42 @@ function Workspace({ initial, api, enter, platform, push, device, clearPush }: {
   push?: string; device?: string; clearPush: () => void;
 }) {
   const [account, setAccount] = useState(initial);
-  const [{ page, id }, navigate] = useState<{ page: Page; id?: number }>({ page: 'current' });
+  const [route, navigate] = useState<Route>({ page: 'current' });
+  const { page, id, meeting } = route;
+  const title = meeting ? '회차 상세' : titles[page];
+  const main = useRef<HTMLElement>(null);
+  const rail = useRef<HTMLElement>(null);
+  const [bottomNav, setBottomNav] = useState(false);
+  const origin = useRef<ListPosition>(null);
   const [error, setError] = useState('');
   const [online, setOnline] = useState(navigator.onLine);
   const { me, study, admin } = account;
-  const go = useCallback((page: Page, id?: number) => {
-    navigate({ page, id });
-    window.scrollTo(0, 0);
+  const go = useCallback((page: Page | 'meeting', id?: number, from?: ListPosition) => {
+    if (page === 'meeting') {
+      origin.current = from ?? null;
+      navigate(previous => ({ ...previous, meeting: id }));
+    } else {
+      origin.current = null;
+      navigate({ page, id });
+    }
+  }, []);
+  function back() { navigate({ page, id }); }
+  useLayoutEffect(() => {
+    document.title = title + ' · Shaller';
+    restorePosition(meeting ? null : origin.current);
+    if (!meeting) origin.current = null;
+  }, [route, title, meeting]);
+  useLayoutEffect(() => {
+    const bar = rail.current!;
+    const resize = new ResizeObserver(() => {
+      setBottomNav(window.matchMedia('(max-width: 799px)').matches);
+      document.documentElement.style.setProperty('--tab-height', bar.offsetHeight + 'px');
+    });
+    resize.observe(bar);
+    return () => {
+      resize.disconnect();
+      document.documentElement.style.removeProperty('--tab-height');
+    };
   }, []);
   const request = useRef(0);
   const refresh = useCallback(() => {
@@ -127,31 +164,41 @@ function Workspace({ initial, api, enter, platform, push, device, clearPush }: {
       .catch(() => setError('푸시 등록에 실패했어요. 알림함에서 확인할 수 있어요.'));
   }, [api, device, online]);
   useEffect(() => { if (push) go('inbox'); }, [push, go]);
-  const selected = page === 'meeting' ? 'current' : page;
+  const current = !meeting && page === 'current';
+  const selected = bottomNav && page === 'settings' ? 'more' : page;
   return <div className="workspace">
-    <aside className="rail">
+    <button className="skip" onClick={() => main.current?.focus()}>본문 바로가기</button>
+    <aside className="rail" ref={rail}>
       <Brand/>
       <nav aria-label="스터디 메뉴">{tabs.map(([tab, label, Icon]) =>
-        <button key={tab} aria-current={selected === tab ? 'page' : undefined} onClick={() => go(tab)}>
+        <button key={tab} aria-current={selected === tab ? 'page' : undefined}
+          onClick={() => meeting && tab === page ? back() : go(tab)}>
           <Icon size={21}/>{label}
         </button>)}</nav>
-      {admin && <button className="manage" aria-current={page === 'settings' ? 'page' : undefined}
+      {admin && <button className="manage" aria-current={selected === 'settings' ? 'page' : undefined}
         onClick={() => go('settings')}><Settings2 size={20}/>운영 설정</button>}
       <div className="identity"><strong>{me.nickname}</strong><small>{admin ? '운영자' : '구성원'}</small></div>
     </aside>
     <div className="content">
-      <header className="mast">{page === "current" ? <Brand/> : <strong>{study.name}</strong>}
-        <button aria-label="알림함" aria-current={page === 'inbox' ? 'page' : undefined} onClick={() => go('inbox')}><Bell size={21}/></button>
+      <header className="mast">{current ? <><Brand/><h1>{study.name}</h1></> : <strong>{study.name}</strong>}
+        <button aria-label="알림함" aria-current={page === 'inbox' ? 'page' : undefined}
+          onClick={() => meeting && page === 'inbox' ? back() : go('inbox')}><Bell size={21}/></button>
       </header>
       {!online && <p role="alert">오프라인 상태예요. 연결 후 다시 시도해 주세요.</p>}
       {error && <p role="alert">{error} <button onClick={refresh}>다시 확인</button></p>}
-      <main>
-        {page === 'board' ? <Board {...account} api={api}/> :
-          page === 'settings' ? admin && <Settings study={study} api={api} refresh={refresh}/> :
-          page === 'inbox' ? <Inbox api={api} zone={study.zone} go={go} push={push} clearPush={clearPush}/> :
-          page === 'more' ? <Profile {...account} api={api} platform={platform} refresh={refresh}
-            manage={() => go('settings')} logout={() => enter()}/> :
-          <Activity {...account} api={api} page={page} id={id} go={go} refresh={refresh}/>}
+      <main ref={main} tabIndex={-1} aria-label={title}>
+        {/* Keep the originating list, month, drafts and selection while detail is open.
+            React reconnects its data effects when the list becomes visible again. */}
+        <KeepState mode={meeting ? 'hidden' : 'visible'}>
+          {page === 'board' ? <Board {...account} api={api}/> :
+            page === 'settings' ? admin && <Settings study={study} api={api} refresh={refresh}/> :
+            page === 'inbox' ? <Inbox api={api} zone={study.zone} go={go} push={push} clearPush={clearPush}/> :
+            page === 'more' ? <Profile {...account} api={api} platform={platform} refresh={refresh}
+              manage={() => go('settings')} logout={() => enter()}/> :
+            <Activity {...account} api={api} page={page} id={id} go={go} refresh={refresh}/>}
+        </KeepState>
+        {meeting && <Activity {...account} api={api} page="meeting" id={meeting} go={go} refresh={refresh}
+          back={{ label: titles[page] + (page === 'current' ? '로' : '으로'), returnToList: back }}/>}
       </main>
     </div>
   </div>;

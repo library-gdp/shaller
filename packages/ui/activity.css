@@ -3,6 +3,20 @@
 .ac-between { justify-content: space-between; }
 .ac-status { position: sticky; top: env(safe-area-inset-top, 0); z-index: 1; background: var(--bg); padding: 8px 0; }
 .ac-status:empty { display: none; }
+.ac-status:has(.ac-pending) { height: 0; padding: 0; margin-bottom: -16px; }
+.ac-status .ac-pending {
+  position: absolute;
+  inset: 6px 0 auto;
+  width: fit-content;
+  max-width: 100%;
+  margin-inline: auto;
+  padding: 5px 12px;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  box-shadow: var(--shadow);
+  pointer-events: none;
+}
 .ac-group { min-inline-size: 0; border: none; padding: 0; margin: 0; }
 .ac-tag {
   border-radius: 20px;
@@ -14,14 +28,19 @@
 }
 .activity .ac-hero {
   color: #f7fffa;
-  background: #125950;
+  background: linear-gradient(120deg, #104e46, #116b5b);
   border-color: transparent;
-  gap: 24px;
+  gap: 18px;
   font-variant-numeric: tabular-nums;
 }
 .ac-hero .ac-tag { background: #cdf6e5; color: #0c4c42; }
-.ac-hero h2 { font-size: clamp(1.15rem, 3.2vw, 1.65rem); margin-bottom: 6px; }
+.ac-hero { container-type: inline-size; }
+.ac-hero h2 { font-size: clamp(1.12rem, 8cqi, 1.65rem); margin-bottom: 6px; }
 .ac-hero small { color: #d1ece4; }
+.ac-phase { font-size: .88rem; color: #cefaea; }
+.ac-attendance { border-top: 1px solid #ffffff40; padding-top: 14px; }
+.ac-attendance b { margin-left: auto; font-size: 1.15rem; }
+.ac-response { gap: 12px; }
 .activity progress {
   width: 100%;
   height: 7px;
@@ -44,18 +63,53 @@
   color: var(--accent);
   background: var(--soft);
 }
-.ac-wide { min-height: 54px; }
-.activity summary { cursor: pointer; font-weight: 700; }
+.ac-wide { min-height: 52px; gap: 10px; }
+.activity summary { cursor: pointer; font-weight: 700; min-height: 44px; padding-block: 9px; }
 .activity summary svg { vertical-align: middle; margin-inline: 4px; }
 .activity details[open] > summary { margin-bottom: 16px; }
+.activity .ac-adjust { padding-block: 10px; }
+.activity .ac-adjust[open] { padding-bottom: 20px; }
+.activity :is(.ac-adjust, .ac-own) summary {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  list-style: none;
+}
+.activity :is(.ac-adjust, .ac-own) summary::-webkit-details-marker { display: none; }
+.activity summary svg:last-child { margin-left: auto; }
+.activity details[open] summary svg:last-child { transform: rotate(180deg); }
 .ac-entry { border-top: 1px solid var(--line); padding-top: 16px; }
+.ac-talks { container-type: inline-size; }
+.ac-signup { display: grid; gap: 10px; }
+.ac-signup button { background: var(--soft); color: var(--accent); border-color: transparent; min-height: 48px; }
+@container (min-width: 365px) {
+  .ac-signup { grid-template-columns: 1fr auto; align-items: end; }
+}
+.ac-own { color: var(--accent); }
+.ac-own > :not(summary) { color: var(--ink); }
+.ac-own .ac-entry { margin-top: 16px; }
+.ac-talk { gap: 6px; padding-top: 10px; }
+.initial {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 2em;
+  height: 2em;
+  font-size: .9em;
+  border-radius: 50%;
+  background: var(--soft);
+}
+.ac-search-heading { scroll-margin-top: 24px; }
 .ac-empty { text-align: center; padding: 22px 0; color: var(--muted); }
 .ac-empty svg { color: var(--accent); margin-bottom: 8px; }
 .activity .ac-link {
   border: none;
   padding: 0;
   background: transparent;
-  min-height: 36px;
+  min-width: 44px;
+  max-width: 100%;
+  min-height: 44px;
+  justify-content: flex-start;
   text-align: left;
   color: var(--accent);
 }
@@ -104,4 +158,19 @@
 .ac-calendar [aria-current=date] { font-weight: 800; text-decoration: underline; text-underline-offset: 3px; }
 @media (min-width: 960px) {
   .activity .ac-history { grid-template-columns: minmax(0, 1.15fr) minmax(0, .85fr); }
+}
+@media (max-width: 799px) {
+  .activity .ac-hero { gap: 12px; }
+  .ac-attendance { padding-top: 10px; }
+  .ac-response { gap: 10px; }
+  .ac-wide { min-height: 48px; padding-inline: 8px; }
+  .ac-adjust, .ac-own { font-size: .93rem; }
+  .ac-choice button { gap: 5px; }
+  .activity .ac-adjust { padding-block: 6px; }
+}
+@media (max-width: 359px) {
+  .ac-group > .stack { gap: 12px; }
+  .activity .ac-hero, .activity .ac-response { padding: 12px 14px; gap: 8px; }
+  .ac-attendance { padding-top: 6px; }
+  .ac-response small { font-size: .83rem; }
 }

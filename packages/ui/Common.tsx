@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { Copy, Share2 } from 'lucide-react';
-import type { Api } from './types.ts';
+import type { Api, ListPosition } from './types.ts';
 import type { Page } from '../contracts/common.ts';
 
 export function message(error: unknown) {
@@ -56,6 +56,41 @@ export function date(seconds: number, timeZone: string) {
   });
 }
 
+export function listPosition(button: HTMLButtonElement): ListPosition {
+  return { button, top: window.scrollY };
+}
+
+export function restorePosition(saved: ListPosition | null) {
+  const target = saved?.button.isConnected && !saved.button.disabled ? saved.button :
+    document.querySelector<HTMLElement>('main');
+  target?.focus({ preventScroll: true });
+  window.scrollTo(0, saved?.top ?? 0);
+}
+
+// Keep both columns on desktop. A narrow screen shows one at a time.
+export function useDetailView(initiallyOpen = false) {
+  const [open, setOpen] = useState(initiallyOpen);
+  const detail = useRef<HTMLDivElement>(null);
+  const origin = useRef<ListPosition>(null);
+  function show(button?: HTMLButtonElement, compose = false) {
+    if (button) origin.current = listPosition(button);
+    setOpen(true);
+    requestAnimationFrame(() => {
+      const panel = detail.current;
+      if (!panel) return;
+      const focus = compose ? panel.querySelector('textarea') ?? panel : panel;
+      focus.focus({ preventScroll: true });
+      const top = panel.getBoundingClientRect().top;
+      if (top < 0 || top > window.innerHeight / 3) panel.scrollIntoView({ block: 'start' });
+    });
+  }
+  function close() {
+    setOpen(false);
+    requestAnimationFrame(() => restorePosition(origin.current));
+  }
+  return { detail, show, close, open };
+}
+
 export function useList<T extends { id: string | number }>(load: (cursor: number) => Promise<Page<T>>) {
   const [items, setItems] = useState<T[]>([]);
   const [next, setNext] = useState<number | null>(0);
@@ -63,6 +98,7 @@ export function useList<T extends { id: string | number }>(load: (cursor: number
   const [error, setError] = useState('');
   const sequence = useRef(0);
   const lastCursor = useRef(0);
+  const previousLoad = useRef(load);
   async function fetchPage(cursor = 0) {
     const request = ++sequence.current;
     setBusy(true);
@@ -94,7 +130,9 @@ export function useList<T extends { id: string | number }>(load: (cursor: number
     }
   }
   useEffect(() => {
-    lastCursor.current = 0;
+    // An Activity reconnects on return from a meeting. Refresh all pages the user had loaded.
+    if (previousLoad.current !== load) lastCursor.current = 0;
+    previousLoad.current = load;
     const refresh = () => void fetchPage();
     refresh();
     window.addEventListener('online', refresh);
@@ -103,7 +141,7 @@ export function useList<T extends { id: string | number }>(load: (cursor: number
       sequence.current++;
     };
   }, [load]);
-  return { items, refresh: fetchPage, empty: !busy && !error && !items.length,
+  return { items, busy, failed: !!error, refresh: fetchPage, empty: !busy && !error && !items.length,
     tail: busy ? <p role="status">불러오는 중…</p> : error ?
       <div role="alert">{error} <button onClick={() => fetchPage()}>다시 시도</button></div>
       : next !== null && <button onClick={() => fetchPage(next)}>더 불러오기</button> };

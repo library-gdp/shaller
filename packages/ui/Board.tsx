@@ -1,8 +1,8 @@
 import { useCallback, useState } from 'react';
-import { Plus, ChevronRight } from 'lucide-react';
+import { ArrowLeft, Plus, ChevronRight } from 'lucide-react';
 import type { Page } from '../contracts/common.ts';
 import type { Api, Account } from './types.ts';
-import { date, useAction, useList } from './Common.tsx';
+import { date, useAction, useDetailView, useList } from './Common.tsx';
 
 type Post = {
   id: string; body: string; author_id: number; nickname: string; created_at: number;
@@ -94,24 +94,30 @@ function Thread(props: ThreadProps & { id: string }) {
 export default function Board(props: Props) {
   const { api, study } = props;
   const [selected, select] = useState<string>();
+  const view = useDetailView();
   const list = useList(useCallback((cursor: number) => api.get<Page<Post>>('posts?cursor=' + cursor), [api]));
-  return <div className="stack">
-    <div className="row"><h1>게시판</h1><button onClick={() => { select(undefined); document.getElementById('thread')?.focus(); }}><Plus size={18}/>공지 쓰기</button></div>
-    <div className="split">
+  return <div className="stack browse" data-detail={view.open}>
+    <div className="row"><h1>게시판</h1><button className="primary list-action" onClick={event => {
+      select(undefined);
+      view.show(event.currentTarget, true);
+    }}><Plus size={18}/>공지 쓰기</button></div>
+    <div className="split panes">
       <section className="panel stack">
         <h2>공지사항</h2>
         {list.empty && <p className="muted">아직 등록된 공지가 없어요.</p>}
         {list.items.map(post => <button className="notice" key={post.id} aria-pressed={selected === post.id}
-          onClick={() => { select(post.id); document.getElementById('thread')?.focus(); }}>
+          onClick={event => { select(post.id); view.show(event.currentTarget); }}>
           <span>{post.deleted_at !== null ? '삭제된 글입니다.' : post.body.slice(0, 72)}
             <small>{post.nickname} · {date(post.created_at, study.zone)}</small></span>
           <ChevronRight size={18}/>
         </button>)}
         {list.tail}
       </section>
-      <div id="thread" tabIndex={-1}>
+      <div id="thread" className="stack detail-pane" ref={view.detail} tabIndex={-1}
+        role="region" aria-label={selected ? '공지 상세' : '새 공지'}>
+        <button className="back-link list-return" onClick={view.close}><ArrowLeft size={17}/>공지 목록</button>
         {selected ? <Thread key={selected} {...props} id={selected} refresh={() => void list.refresh()}/> :
-          <section className="panel"><Compose api={api} saved={p => { select(p.id); void list.refresh(); }}/></section>}
+          <section className="panel"><Compose api={api} saved={p => { select(p.id); view.show(); void list.refresh(); }}/></section>}
       </div>
     </div>
   </div>;

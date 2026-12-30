@@ -1,9 +1,9 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { ChevronRight, KeyRound, Link2, UserMinus } from 'lucide-react'
+import { ArrowLeft, ChevronRight, KeyRound, Link2, UserMinus } from 'lucide-react'
 import type { Member, ScreenProps } from './types.ts'
 import { allPages } from './rounds.ts'
 import { useActivityData } from './ActivityData.tsx'
-import { LinkCopy } from './Common.tsx'
+import { LinkCopy, useDetailView } from './Common.tsx'
 import { TalkList } from './History.tsx'
 
 type Active = Member & { resting: boolean; rests?: { first_day: string; last_day: string }[] }
@@ -40,7 +40,7 @@ function Invite({ api, refresh }: ScreenProps) {
       } finally { refresh() }
     })
   }
-  return <section className="panel stack">
+  return <section className="panel stack list-action">
     <div className="row ac-between">
       <h2>구성원 초대</h2>
       {data && <button disabled={busy || failed} onClick={() => issue(!!data.invite_link)}>
@@ -55,7 +55,8 @@ function Invite({ api, refresh }: ScreenProps) {
 export default function Members(props: ScreenProps) {
   const { api, id, admin, study, me } = props
   const [selected, setSelected] = useState(id ?? me.id)
-  const detail = useRef<HTMLElement>(null)
+  const view = useDetailView(!!id)
+  const pendingTarget = useRef(id)
   const [confirm, setConfirm] = useState<'expel' | 'recovery'>()
   const [link, setLink] = useState('')
   const load = useCallback(async () => {
@@ -66,24 +67,28 @@ export default function Members(props: ScreenProps) {
   const person = data?.stats.find(p => p.member_id === selected)
   const target = data?.active.get(selected)
   useEffect(() => {
-    if (id && person && id === selected) detail.current?.focus()
-  }, [id, selected, person])
-  function select(member: number) {
+    if (pendingTarget.current && data) {
+      pendingTarget.current = undefined
+      view.show()
+    }
+  }, [data])
+  function select(member: number, button: HTMLButtonElement) {
     setConfirm(undefined)
     setLink('')
     setSelected(member)
-    requestAnimationFrame(() => detail.current?.focus())
+    view.show(button)
   }
-  return <div className="stack">
+  return <div className="stack browse" data-detail={view.open}>
     <h1>구성원</h1>
     {admin && <Invite {...props}/>}
     <div className="ac-status">{feedback}</div>
-    {data && <div className="split">
+    {data && <div className="split panes">
       <section className="panel stack">
         <div className="row ac-between"><h2>현재 명단</h2><span className="ac-tag">{data.active.size}명</span></div>
         {data.stats.filter(p => p.status === 'active').map(p =>
           <button key={p.member_id} className="ac-person" disabled={busy}
-            aria-current={p.member_id === selected ? 'true' : undefined} onClick={() => select(p.member_id)}>
+            aria-current={p.member_id === selected ? 'true' : undefined}
+            onClick={event => select(p.member_id, event.currentTarget)}>
             <span className="row">
               <b>{p.nickname}</b>
               {p.member_id === study.admin_id && <small className="ac-tag">운영자</small>}
@@ -95,12 +100,15 @@ export default function Members(props: ScreenProps) {
         {data.stats.some(p => p.status !== 'active') && <details>
           <summary>이전 구성원 기록</summary>
           {data.stats.filter(p => p.status !== 'active').map(p =>
-            <button className="ac-result" key={p.member_id} disabled={busy} onClick={() => select(p.member_id)}>
+            <button className="ac-result" key={p.member_id} disabled={busy}
+              onClick={event => select(p.member_id, event.currentTarget)}>
               {p.nickname} · {p.status === 'left' ? '탈퇴' : '추방'} <ChevronRight size={16}/>
             </button>)}
         </details>}
       </section>
-      <section className="panel stack" ref={detail} tabIndex={-1}>
+      <div className="panel stack detail-pane" ref={view.detail} tabIndex={-1}
+        role="region" aria-label={person ? person.nickname + '님의 활동' : '구성원 상세'}>
+        <button className="back-link list-return" onClick={view.close}><ArrowLeft size={17}/>구성원 목록</button>
         {!person ? <p>구성원을 찾을 수 없어요.</p> : <>
           <h2>{person.nickname}님의 활동</h2>
           <Summary person={person}/>
@@ -133,9 +141,9 @@ export default function Members(props: ScreenProps) {
             </div>}
           </div>}
           <h3>출석과 발표 이력</h3>
-          <TalkList key={selected} {...props} path={'members/' + selected + '/history'} history/>
+          <TalkList key={selected} {...props} path={'members/' + selected + '/history'}/>
         </>}
-      </section>
+      </div>
     </div>}
   </div>
 }

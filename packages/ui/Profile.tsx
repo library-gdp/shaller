@@ -1,10 +1,10 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { Bell, ChevronRight, Moon, Settings2, Sun } from 'lucide-react';
 import type { Page } from '../contracts/common.ts';
 import type { Kind } from '../contracts/social.ts';
 import type { Account, Api, ScreenProps } from './types.ts';
 import type { Platform } from './platform.ts';
-import { date, useAction, useList } from './Common.tsx';
+import { date, listPosition, useAction, useList } from './Common.tsx';
 
 const labels: Record<Kind, string> = {
   reminder: '스터디 하루 전', unanswered: '참석 미응답', changed: '일정 변경·이월', signup: '발표 신청',
@@ -19,15 +19,25 @@ export function Inbox({ api, zone, go, push, clearPush }: {
   const list = useList(load);
   const action = useAction();
   const [withdrawn, setWithdrawn] = useState(false);
-  function open(id: string) {
+  const active = useRef(true);
+  useEffect(() => {
+    active.current = true;
+    return () => { active.current = false; };
+  }, []);
+  function open(id: string, button?: HTMLButtonElement) {
+    // Validation disables the clicked button. A push has no originating list item.
+    const from = button && listPosition(button);
     void action.run(async () => {
       let cursor: number | null = 0;
       while (cursor !== null) {
         const page: Page<Notice> = await load(cursor);
+        if (!active.current) return;
         const current = page.items.find(n => String(n.id) === id);
         if (current) {
           const target = /^\/(meetings|members)\/(\d+)$/.exec(current.target);
-          if (!current.invalid && target) return go(target[1] === 'members' ? 'members' : 'meeting', Number(target[2]));
+          if (!current.invalid && target) {
+            return go(target[1] === 'members' ? 'members' : 'meeting', Number(target[2]), from);
+          }
           break;
         }
         cursor = page.next;
@@ -45,7 +55,8 @@ export function Inbox({ api, zone, go, push, clearPush }: {
     {withdrawn && <p role="status">더 이상 유효하지 않은 알림이에요. 목록을 갱신했어요.</p>}
     <section className="panel stack">
       {list.empty && <p className="muted">아직 받은 알림이 없어요.</p>}
-      {list.items.map(n => <button key={n.id} className="notice" disabled={action.busy} onClick={() => open(String(n.id))}>
+      {list.items.map(n => <button key={n.id} className="notice" disabled={action.busy}
+        onClick={event => open(String(n.id), event.currentTarget)}>
         <Bell size={18}/><span>{labels[n.kind]}{n.invalid && ' · 철회됨'}<small>{date(n.created_at, zone)}</small></span>
         <ChevronRight size={18}/>
       </button>)}

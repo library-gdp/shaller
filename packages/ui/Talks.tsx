@@ -1,5 +1,5 @@
 import { useRef, useState } from 'react'
-import { Download, ExternalLink, FileUp, Link2, Mic2 } from 'lucide-react'
+import { ChevronDown, Download, ExternalLink, FileUp, Link2, Mic2 } from 'lucide-react'
 import type { RoundProps } from './Meeting.tsx'
 import type { Detail } from './rounds.ts'
 
@@ -9,15 +9,36 @@ export default function Talks(props: RoundProps) {
   const own = round.participants.find(p => p.member_id === me.id)
   const speakers = round.participants.filter(p => p.signed_up || p.presented)
   const open = round.closed_at === null
-  return <section className="panel stack">
+  const registration = open && Date.now() < round.starts * 1000 && <form className="ac-signup" onSubmit={event => {
+    event.preventDefault()
+    void run(async () => {
+      const result = await api.send<Detail>('PUT', 'meetings/' + round.id + '/signup',
+        { title: draft ?? own?.title ?? null }, round.version)
+      setDraft(undefined)
+      return result
+    }, own?.signed_up ? '발표 제목을 저장했어요.' : '발표를 신청했어요. 내 발표에서 자료를 추가할 수 있어요.')
+  }}>
+    <label>발표 제목 (선택)<input maxLength={500} value={draft ?? own?.title ?? ''}
+      onChange={event => setDraft(event.target.value)} placeholder="제목 없이 신청해도 돼요"/></label>
+    <button><Mic2 size={17}/> {own?.signed_up ? '제목 저장' : '발표 신청'}</button>
+  </form>
+  return <section className="panel stack ac-talks">
     <div className="row ac-between"><h2>발표와 자료</h2><span className="ac-tag">{speakers.length}명</span></div>
+    {own?.signed_up ? open && (registration || !own.presented) && <details className="ac-own">
+      <summary><Mic2 size={18}/> 내 발표 · {registration ? '제목 수정' : ''}{registration && !own.presented && ' 및 '}{!own.presented && '자료 추가'}<ChevronDown size={18}/></summary>
+      {registration}
+      {!own.presented && <Materials {...props}/>}
+    </details> : registration}
     {!speakers.length && <div className="ac-empty">
       <Mic2 size={32}/>
       <p>{open ? '아직 신청한 발표자가 없어요.' : '등록된 발표가 없습니다.'}</p>
     </div>}
-    {speakers.map(person => <article className="stack ac-entry" key={person.member_id}>
+    {speakers.map(person => <article className="stack ac-entry ac-talk" key={person.member_id}>
       <div className="row ac-between">
-        <button className="ac-link" onClick={() => go('members', person.member_id)}>{person.nickname}</button>
+        <button className="ac-link" onClick={() => go('members', person.member_id)}>
+          <span className="initial" aria-hidden="true">{Array.from(person.nickname)[0]}</span>
+          <span>{person.nickname}</span>
+        </button>
         <small className="muted">{person.presented ? '발표 완료' : open ? '신청' : '미발표'}</small>
       </div>
       <strong>{person.title || '무제'}</strong>
@@ -31,20 +52,6 @@ export default function Talks(props: RoundProps) {
           <span>{item.filename || item.url}</span>
         </button>)}
     </article>)}
-    {open && Date.now() < round.starts * 1000 && <form className="stack ac-entry" onSubmit={event => {
-      event.preventDefault()
-      void run(async () => {
-        const result = await api.send<Detail>('PUT', 'meetings/' + round.id + '/signup',
-          { title: draft ?? own?.title ?? null }, round.version)
-        setDraft(undefined)
-        return result
-      })
-    }}>
-      <label>발표 제목 (선택)<input maxLength={500} value={draft ?? own?.title ?? ''}
-        onChange={event => setDraft(event.target.value)} placeholder="제목 없이 신청해도 돼요"/></label>
-      <button><Mic2 size={17}/> {own?.signed_up ? '제목 저장' : '발표 신청'}</button>
-    </form>}
-    {open && own?.signed_up && !own.presented && <Materials {...props}/>}
   </section>
 }
 
@@ -79,7 +86,7 @@ function Materials({ round, api, run }: RoundProps) {
         form.reset()
         return result
       } finally { setProgress(undefined) }
-    })
+    }, kind === 'file' ? '발표 자료를 올렸어요.' : '자료 링크를 추가했어요.')
   }
   return <div className="stack ac-entry">
     <h3>내 발표 자료</h3>
