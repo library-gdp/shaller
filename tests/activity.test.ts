@@ -1,7 +1,61 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { Temporal } from '@js-temporal/polyfill'
-import { allPages, displayDate, localInput, monthRange, scheduleChange } from '../packages/ui/rounds.ts'
+import {
+  allPages, displayDate, localInput, meetingPhase, monthRange, responseGroups, saveMaterial, scheduleChange,
+  type Detail, type Participant,
+} from '../packages/ui/rounds.ts'
+
+test('시작 시각에 체크인을 우선하고 예정일보다 일찍 종료한 회차도 종료로 표시한다', () => {
+  const round = { id: 9, round_no: 4, starts: 100, closed_at: null }
+  assert.equal(meetingPhase(round, 99_999), 'upcoming')
+  assert.equal(meetingPhase(round, 100_000), 'started')
+  assert.equal(meetingPhase({ ...round, closed_at: 90 }, 95_000), 'closed')
+})
+
+test('참석 응답 명단은 실적과 독립적이고 현재 회차의 구성원만 포함한다', () => {
+  const member: Participant = {
+    nickname: '지우', member_id: 1, enrolled: true, response: 'yes', signed_up: true,
+    attended: false, presented: false, title: null,
+  }
+  const groups = responseGroups([
+    member,
+    { ...member, member_id: 2, response: 'no', attended: true },
+    { ...member, member_id: 3, response: null, presented: true },
+    { ...member, member_id: 4, enrolled: false },
+  ])
+  assert.deepEqual(groups.map(g => [g.label, g.people.map(p => p.member_id)]),
+    [['참석 예정', [1]], ['불참 예정', [2]], ['미응답', [3]]])
+})
+
+test('전송 응답을 잃은 자료는 같은 신청자의 같은 자료 ID가 확인될 때만 저장 완료로 처리한다', async () => {
+  const id = crypto.randomUUID()
+  const fields = new FormData()
+  fields.set('id', id)
+  fields.set('file', new File(['메모'], '발표.txt'))
+  const round: Detail = {
+    id: 7, round_no: 1, starts: 100, closed_at: null, version: 2, revision: 1,
+    current_count: 0, participants: [], materials: [],
+  }
+  const material = { id, member_id: 4, filename: '발표.txt', url: null }
+  const lost = Object.assign(new Error('응답 없음'), { status: 0 })
+  const api = {
+    async send() { throw lost },
+    async get<T>(path: string) {
+      assert.equal(path, 'meetings/7')
+      return round as T
+    },
+  }
+  const upload = () => saveMaterial(api, round, 4, fields, () => {})
+  await assert.rejects(upload(), lost)
+  round.materials = [{ ...material, member_id: 3 }, { ...material, id: crypto.randomUUID() }]
+  await assert.rejects(upload(), lost)
+  round.materials.push(material)
+  assert.equal(await upload(), round)
+  const conflict = Object.assign(new Error('충돌'), { status: 409 })
+  api.send = async () => { throw conflict }
+  await assert.rejects(upload(), conflict)
+})
 
 test('기기와 다른 스터디 시간대에서 자정과 연도를 넘는 일정을 표시하고 저장한다', () => {
   const zone = 'Asia/Seoul'

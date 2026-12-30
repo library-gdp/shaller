@@ -307,10 +307,10 @@ input[role="switch"]:checked::before { transform: translateX(18px); }
   .rail nav { flex-direction: row; gap: 4px; }
   .rail button { flex: 1; flex-direction: column; justify-content: center; padding: 6px 0; gap: 4px; font-size: .77rem; }
   .content { margin: 0; padding: calc(12px + env(safe-area-inset-top)) 16px calc(var(--tab-height, 68px) + 20px); }
-  .mast .brand { display: flex; font-size: 1.3rem; }
+  .mast .brand { display: flex; flex: none; }
   .mast .brand span { width: 32px; height: 32px; }
-  .mast { display: grid; grid-template-columns: 1fr auto; margin-bottom: 14px; gap: 12px; }
-  .mast h1 { grid-row: 2; grid-column: 1 / -1; }
+  .mast { margin-bottom: 14px; gap: 10px; }
+  .mast h1 { margin-right: auto; font-size: 1.32rem; }
   .mast strong { font-size: .92rem; }
   .panel:not(.entry-card) { padding: 16px; border-radius: 17px; }
   .split { gap: 16px; }

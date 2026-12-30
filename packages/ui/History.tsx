@@ -25,7 +25,8 @@ export function TalkList({ api, path, study, go, query }: ScreenProps & { path: 
     {query && <h3 className="ac-search-heading" tabIndex={-1} ref={heading}>‘{query}’ 검색 결과</h3>}
     {list.empty && <p role="status" className="muted">{query ? '검색 결과가 없어요.' : '출석과 발표 이력이 없어요.'}</p>}
     {list.items.map(item => <button className="ac-result" key={item.id}
-      onClick={event => go('meeting', item.meeting_id, listPosition(event.currentTarget))}>
+      onClick={event => go('meeting', item.meeting_id, listPosition(event.currentTarget),
+        query ? { speaker: item.member_id } : undefined)}>
       <span>
         <small>{item.round_no}회차 · {item.closed_at === null ? '현재' : '종료'} · {displayDate(item.starts, study.zone)}</small>
         <strong>{!query
@@ -50,18 +51,10 @@ export default function History(props: ScreenProps) {
   }
   return <div className="stack">
     <h1>기록</h1>
-    <div className="split ac-history">
-      <section className="panel stack">
-        <div className="row ac-between">
-          <button aria-label="이전 달" onClick={() => move(-1)}><ChevronLeft size={18}/></button>
-          <h2>{month.year}년 {month.month}월</h2>
-          <button aria-label="다음 달" onClick={() => move(1)}><ChevronRight size={18}/></button>
-        </div>
-        <Month key={range.path} {...props} {...range} month={month} today={today}/>
-      </section>
-      <section className="panel stack">
+    <div className="split">
+      <section className="panel stack ac-search">
         <h2>전체 발표 검색</h2>
-        <form className="stack" onSubmit={event => {
+        <form onSubmit={event => {
           event.preventDefault()
           setSearch({ query: draft.trim(), sequence: sequence + 1 })
         }}>
@@ -70,6 +63,14 @@ export default function History(props: ScreenProps) {
           <button className="primary" disabled={!draft.trim()}><Search size={17}/> 검색</button>
         </form>
         {query && <TalkList key={sequence} {...props} query={query} path={'talks?q=' + encodeURIComponent(query)}/>}
+      </section>
+      <section className="panel stack">
+        <div className="row ac-between">
+          <button aria-label="이전 달" onClick={() => move(-1)}><ChevronLeft size={18}/></button>
+          <h2>{month.year}년 {month.month}월</h2>
+          <button aria-label="다음 달" onClick={() => move(1)}><ChevronRight size={18}/></button>
+        </div>
+        <Month key={range.path} {...props} {...range} month={month} today={today}/>
       </section>
     </div>
   </div>

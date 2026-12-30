@@ -88,3 +88,10 @@ test('버전 충돌은 그대로 전달하고 세션 만료 때만 다시 접속
   await assert.rejects(api.get('study'), { status: 401 });
   assert.equal(resets, 1);
 });
+
+test('참여 폼을 작성하는 사이 교체된 초대는 운영자에게 새 링크를 요청하도록 안내한다', async t => {
+  t.mock.method(globalThis, 'fetch', async () => Response.json({ error: 'invalid_link' }, { status: 422 }));
+  const api = client(platform);
+  await assert.rejects(api.send('POST', 'join', {}), { status: 422, message: /운영자에게 새 초대 링크/ });
+  await assert.rejects(api.send('POST', 'recovery/open', {}), { status: 422, code: 'invalid_link' });
+});

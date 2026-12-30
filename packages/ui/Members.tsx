@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { ArrowLeft, ChevronRight, KeyRound, Link2, UserMinus } from 'lucide-react'
+import { ArrowLeft, ChevronRight, KeyRound, Link2, RefreshCw, UserMinus } from 'lucide-react'
 import type { Member, ScreenProps } from './types.ts'
 import { allPages } from './rounds.ts'
 import { useActivityData } from './ActivityData.tsx'
@@ -40,15 +40,21 @@ function Invite({ api, refresh }: ScreenProps) {
       } finally { refresh() }
     })
   }
-  return <section className="panel stack list-action">
-    <div className="row ac-between">
-      <h2>구성원 초대</h2>
-      {data && <button disabled={busy || failed} onClick={() => issue(!!data.invite_link)}>
-        <Link2 size={17}/>{data.invite_link ? '초대 링크 재발급' : '초대 링크 생성'}
-      </button>}
-    </div>
+  return <section className="panel stack list-action ac-invite">
+    <h2>구성원 초대</h2>
     {feedback}
-    {!busy && !failed && data?.invite_link && <LinkCopy key={data.version} api={api} link={data.invite_link}/>}
+    {data && !busy && !failed && (data.invite_link ? <>
+      <small>같은 링크로 여러 명을 초대할 수 있어요. 함께할 사람에게만 보내세요.</small>
+      <LinkCopy key={data.version} api={api} link={data.invite_link}/>
+      <details>
+        <summary>초대 링크 관리</summary>
+        <small>재발급하면 보냈던 링크로는 더 이상 참여할 수 없어요.</small>
+        <button className="danger" onClick={() => issue(true)}>초대 링크 재발급</button>
+      </details>
+    </> : <>
+      <p>초대 링크를 만들어 함께할 사람에게 보내세요.</p>
+      <button className="primary" onClick={() => issue(false)}><Link2 size={17}/> 초대 링크 생성</button>
+    </>)}
   </section>
 }
 
@@ -84,7 +90,12 @@ export default function Members(props: ScreenProps) {
     <div className="ac-status">{feedback}</div>
     {data && <div className="split panes">
       <section className="panel stack">
-        <div className="row ac-between"><h2>현재 명단</h2><span className="ac-tag">{data.active.size}명</span></div>
+        <div className="row ac-between">
+          <h2>현재 명단 <span className="ac-tag" aria-live="polite">{data.active.size}명</span></h2>
+          <button className="back-link" aria-label="명단 새로고침" disabled={busy} onClick={() => reload()}>
+            <RefreshCw size={16}/> 새로고침
+          </button>
+        </div>
         {data.stats.filter(p => p.status === 'active').map(p =>
           <button key={p.member_id} className="ac-person" disabled={busy}
             aria-current={p.member_id === selected ? 'true' : undefined}

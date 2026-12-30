@@ -3,6 +3,7 @@ import type { Account } from '../contracts/responses.ts';
 export type { Account, Member, Schedule, Study } from '../contracts/responses.ts';
 
 export type ListPosition = { button: HTMLButtonElement; top: number };
+export type MeetingTarget = 'records' | 'response' | 'talks' | { speaker: number };
 
 export type Api = {
   get<T>(path: string): Promise<T>;
@@ -15,7 +16,9 @@ export type Api = {
 export type ScreenProps = Account & {
   page: 'current' | 'meeting' | 'members' | 'history';
   id?: number;
-  go(page: ScreenProps['page'], id?: number, from?: ListPosition): void;
+  go(page: ScreenProps['page'], id?: number, from?: ListPosition, target?: MeetingTarget): void;
+  target?: MeetingTarget;
+  onClosed?(round: { id: number; round_no: number }): void;
   back?: { label: string; returnToList(): void };
   api: Api;
   refresh(): void;

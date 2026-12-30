@@ -1,18 +1,20 @@
-import { useCallback, useEffect, useState } from 'react'
-import { ArrowLeft, ArrowRight, CalendarClock, Check, ChevronDown, Clock3, UsersRound, X } from 'lucide-react'
+import { useCallback, useEffect, useRef, useState } from 'react'
+import { ArrowLeft, CalendarClock, Check, ChevronDown, Clock3, RefreshCw, UserPlus, UsersRound, X } from 'lucide-react'
 import type { ScreenProps } from './types.ts'
-import { displayDate, local, localInput, scheduleChange, type Detail } from './rounds.ts'
+import { displayDate, local, localInput, meetingPhase, responseGroups, scheduleChange, type Detail } from './rounds.ts'
 import { useActivityData } from './ActivityData.tsx'
 import Talks from './Talks.tsx'
-import Records from './Records.tsx'
+import Records, { MyRecords } from './Records.tsx'
 
 export type RoundProps = ScreenProps & {
   round: Detail
+  phase: ReturnType<typeof meetingPhase>
+  reloadRound: () => void
   run: (action: () => Promise<Detail | void>, notice?: string) => Promise<void>
 }
 
 export default function Meeting(props: ScreenProps) {
-  const { api, id, page, go, back } = props
+  const { api, id, page, back, target } = props
   const load = useCallback(() => api.get<Detail>('meetings/' + (id ?? 'current')), [api, id])
   const { data: round, busy, failed, feedback, run, reload } = useActivityData(load)
   useEffect(() => {
@@ -24,61 +26,121 @@ export default function Meeting(props: ScreenProps) {
   }, [round, busy, failed, reload])
 
   const current = page === 'current'
+  const roster = target === 'records'
+  const shared: RoundProps | undefined = round && {
+    ...props, round, run, reloadRound: () => void reload(), phase: meetingPhase(round, Date.now()),
+  }
   const open = round?.closed_at === null
-  const shared = round && { ...props, round, run }
+  const responseFirst = !roster && (shared?.phase === 'upcoming' || target === 'response')
+  const group = useRef<HTMLFieldSetElement>(null)
+  const arrived = useRef(false)
+  useEffect(() => {
+    // Jump once, after loading. Edits and retries should keep the user's place.
+    if (!target || target === 'records' || !round || busy || failed || arrived.current) return
+    arrived.current = true
+    const selector = typeof target === 'object' ? '[data-speaker="' + target.speaker + '"]' :
+      target === 'response' ? '.ac-response' : '.ac-talks'
+    const section = group.current?.querySelector<HTMLElement>(selector)
+    section?.focus({ preventScroll: true })
+    section?.scrollIntoView({ block: target === 'response' ? 'nearest' : 'start' })
+  }, [target, round, busy, failed])
+
   return <div className="stack">
-    {!current && <div className="row ac-between">
-      <h1>{round ? round.round_no + '회차 상세' : '회차 상세'}</h1>
-      {back && <button className="back-link" aria-label={back.label + ' 돌아가기'} onClick={back.returnToList}>
-        <ArrowLeft size={17}/>{back.label}
-      </button>}
-    </div>}
-    <div className="ac-status">{feedback}</div>
-    {shared && <fieldset key={round.id} className="ac-group split" disabled={busy || failed}>
-      <div className="stack">
-        <Schedule {...shared}/>
-        {!current && <Records {...shared}/>}
-        {open && <Response {...shared}/>}
-        {current && <button className="primary ac-wide" onClick={() => go('meeting', round.id)}>
-          회차 상세 · 체크인과 발표 기록 <ArrowRight size={18}/>
+    <div className="ac-status">
+      {!current && <div className="row ac-between ac-detail-bar">
+        <h1>{round && round.round_no}회차 {roster ? '출석부' : '상세'}</h1>
+        {back && <button className="back-link" aria-label={back.label + ' 돌아가기'} onClick={back.returnToList}>
+          <ArrowLeft size={17}/>{back.label}
         </button>}
-        {open && props.admin && <Adjustment {...shared}/>}
+      </div>}
+      {feedback}
+    </div>
+    {shared && <fieldset key={shared.round.id} ref={group} className="ac-group stack" disabled={busy || failed}>
+      <Schedule {...shared}/>
+      <div className="split">
+        <div className="stack">
+          {open && <div className="panel stack ac-personal">
+            {responseFirst && <Response {...shared}/>}
+            <MyRecords {...shared}/>
+            {!responseFirst && !roster && <Response {...shared}/>}
+          </div>}
+          {!current && <Records {...shared}/>}
+          {open && props.admin && !roster && <Adjustment {...shared}/>}
+        </div>
+        <Talks {...shared}/>
       </div>
-      <Talks {...shared}/>
     </fieldset>}
   </div>
 }
 
-function Schedule({ round, study: { zone } }: RoundProps) {
+function Schedule({ round, phase, study: { zone }, page, admin, me, go, target, reloadRound }: RoundProps) {
   const start = local(round.starts, zone).toPlainTime().toString({ smallestUnit: 'minute' })
-  const closed = round.closed_at !== null
-  return <section className="panel stack ac-hero">
-    <div className="row ac-between">
-      <strong className="ac-tag">{round.round_no}회차</strong>
-      <strong className="ac-phase">{closed ? '종료' : '응답 접수 중'}</strong>
-    </div>
-    <div>
-      <h2>{displayDate(round.starts, zone)}</h2>
+  const date = displayDate(round.starts, zone)
+  const status = { closed: '종료', upcoming: '시작 전', started: '진행 중' }[phase]
+  if (target === 'records' || phase === 'closed') return <div className="row ac-summary">
+    <strong className="ac-tag">{status}</strong>
+    <strong>{date} {start}</strong>
+    <small>{zone}</small>
+  </div>
+  const groups = responseGroups(round.participants)
+  const firstInvite = page === 'current' && admin && round.round_no === 1 &&
+    !round.participants.some(p => p.enrolled && p.member_id !== me.id)
+  return <section className="panel ac-hero">
+    <div className="ac-date">
+      <div className="row">
+        <strong className="ac-tag">{round.round_no}회차</strong>
+        <strong className="ac-phase">{status}</strong>
+      </div>
+      <h2>{date}</h2>
       <div className="row"><Clock3 size={17}/> {start} <small>{zone}</small></div>
     </div>
-    {!closed && <span className="row ac-attendance"><UsersRound size={18}/> 참석 예정 <b>{round.current_count}명</b></span>}
+    {firstInvite ? <div className="ac-first-invite row ac-between">
+      <span className="row"><UsersRound size={18}/> 참석 예정 {round.current_count}명</span>
+      <button onClick={() => go('members')}><UserPlus size={18}/> 구성원 초대하기</button>
+    </div> : <details className="ac-attendance">
+      <summary>
+        {groups.map(({ label, people }) => <span key={label}>{label}<b>{people.length}명</b></span>)}
+        <ChevronDown size={18}/>
+      </summary>
+      <div className="ac-names">
+        {groups.map(({ label, people }) => people.length > 0 && <p key={label}>
+          <strong>{label}</strong> {people.map(p => p.nickname).join(', ')}
+        </p>)}
+        <button onClick={reloadRound}><RefreshCw size={16}/> 참석 응답 새로고침</button>
+      </div>
+    </details>}
   </section>
 }
 
-function Response({ round, api, me, run }: RoundProps) {
-  const mine = round.participants.find(p => p.member_id === me.id)?.response
-  function respond(response: 'yes' | 'no') {
-    void run(() => api.send<Detail>('PUT', 'meetings/' + round.id + '/response', { response }, round.version))
+function Response({ round, api, me, run, phase, target }: RoundProps) {
+  const mine = round.participants.find(p => p.member_id === me.id)
+  const response = mine?.response
+  function respond(value: 'yes' | 'no') {
+    if (response === value) return
+    void run(() => api.send<Detail>('PUT', 'meetings/' + round.id + '/response', { response: value }, round.version))
   }
-  return <section className="panel stack ac-response">
-    <div className="row ac-between"><h2>내 응답</h2><span className="ac-tag" aria-live="polite">
-      {mine === 'yes' ? '참석 예정' : mine === 'no' ? '불참 예정' : '미응답'}
-    </span></div>
+  const choices = <>
     <div className="ac-choice">
-      <button aria-pressed={mine === 'yes'} onClick={() => respond('yes')}><Check size={18}/> 참석 예정</button>
-      <button aria-pressed={mine === 'no'} onClick={() => respond('no')}><X size={18}/> 불참 예정</button>
+      <button aria-pressed={response === 'yes'} onClick={() => respond('yes')}><Check size={18}/> 참석 예정</button>
+      <button aria-pressed={response === 'no'} onClick={() => respond('no')}><X size={18}/> 불참 예정</button>
     </div>
-    <small>회차가 끝날 때까지 응답을 바꿀 수 있어요.</small>
+    <small aria-live="polite">{response === 'yes' && !mine?.attended ? '참석 예정이에요. 모임에 오면 체크인해 주세요.' :
+      response === 'no' ? '불참 예정이에요. 회차 종료 전까지 바꿀 수 있어요.' :
+        '회차가 끝날 때까지 응답을 바꿀 수 있어요.'}</small>
+  </>
+  if (phase === 'started' && target !== 'response') return <details className="ac-previous">
+    <summary>내 참석 응답
+      <span aria-live="polite">{response === 'yes' ? '참석 예정' : response === 'no' ? '불참 예정' : '미응답'}</span>
+      <ChevronDown size={16}/>
+    </summary>
+    <div className="stack ac-response">{choices}</div>
+  </details>
+  return <section className="stack ac-response" tabIndex={-1} aria-label="내 참석 응답">
+    <div className="row ac-between">
+      <h2>{response || phase === 'started' ? '내 참석 응답' : '참석하실 건가요?'}</h2>
+      <span className="ac-tag" aria-live="polite">{response ? '응답 완료' : '미응답'}</span>
+    </div>
+    {choices}
   </section>
 }
 

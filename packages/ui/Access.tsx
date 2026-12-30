@@ -5,7 +5,11 @@ import type { Platform } from './platform.ts';
 import { useAction } from './Common.tsx';
 
 export type Recovery = { login_id: string; reset_token: string; expires_at: number };
-export type Entry = { api: Api; account?: Account; invite?: string; login?: boolean; recovery?: Recovery; error?: string };
+export type Entry = {
+  api: Api; account?: Account; invite?: string; login?: boolean; recovery?: Recovery; error?: string;
+  inviteProblem?: { retry?: () => void }; signedInInvite?: boolean;
+};
+type InviteDraft = { nickname: string; loginId: string };
 type Props = { entry: Entry; enter: () => void; platform?: Platform };
 type Mode = 'home' | 'studies' | 'sessions' | 'join';
 
@@ -69,7 +73,15 @@ function Recover({ api, recovery, login }: {
 
 export default function Access({ entry, enter, platform, recovered }: Props & { recovered: () => void }) {
   const [mode, setMode] = useState<Mode>(entry.invite ? 'join' : entry.login ? 'sessions' : 'home');
+  const [draft, setDraft] = useState<InviteDraft>();
   if (entry.recovery) return <Recover api={entry.api} recovery={entry.recovery} login={recovered}/>;
+  if (mode === 'home' && entry.inviteProblem) return <>
+    <Heading>스터디 초대</Heading>
+    <p role="alert">{entry.error}</p>
+    {entry.inviteProblem.retry && <button className="primary" onClick={entry.inviteProblem.retry}>초대 다시 확인</button>}
+    <button onClick={() => setMode('sessions')}><LogIn size={18}/>기존 계정으로 로그인</button>
+    <button className="back-link" onClick={enter}><ArrowLeft size={16}/>처음으로</button>
+  </>;
   if (mode === 'home') return <>
     <div className="entry-home">
       <Heading>스터디 시작하기</Heading>
@@ -84,11 +96,13 @@ export default function Access({ entry, enter, platform, recovered }: Props & { 
     </div>
     {entry.error && <button onClick={enter}>접속 다시 확인</button>}
   </>;
-  return <AccountForm key={mode} mode={mode} change={setMode} entry={entry} enter={enter} platform={platform}/>;
+  return <AccountForm key={mode} mode={mode} change={setMode} entry={entry} enter={enter} platform={platform}
+    draft={draft} remember={setDraft}/>;
 }
 
-function AccountForm({ entry, enter, platform, mode, change }: Props & {
+function AccountForm({ entry, enter, platform, mode, change, draft, remember }: Props & {
   mode: Exclude<Mode, 'home'>; change: (mode: Mode) => void;
+  draft?: InviteDraft; remember: (draft: InviteDraft) => void;
 }) {
   const action = useAction();
   const creating = mode === 'studies';
@@ -115,18 +129,21 @@ function AccountForm({ entry, enter, platform, mode, change }: Props & {
   }}>
     <div className="row">
       <Heading>{title}</Heading>
-      <button className="back-link" type="button" disabled={action.busy} onClick={enter}>
-        <ArrowLeft size={16}/>처음으로
+      <button className="back-link" type="button" disabled={action.busy}
+        onClick={login && entry.invite ? () => change('join') : enter}>
+        <ArrowLeft size={16}/>{login && entry.invite ? '초대로 돌아가기' : '처음으로'}
       </button>
     </div>
+    {mode === 'join' && <small>새 계정으로 참여하면 이번 모임 일정을 확인하고 참석 여부를 알릴 수 있어요.</small>}
+    {creating && <small>첫 회차가 만들어지면 초대 링크로 구성원을 모을 수 있어요.</small>}
     {creating && <label>스터디 이름<input name="name" required maxLength={100}/></label>}
     {!login && <label>{creating ? '운영자 닉네임' : '닉네임'}
-      <input name="nickname" required maxLength={100} autoComplete="nickname"/></label>}
+      <input name="nickname" defaultValue={draft?.nickname} required maxLength={100} autoComplete="nickname"/></label>}
     <div>
       <div className="field-label"><label htmlFor="login-id">ID</label>
         {!login && <small id="id-rule">공백 없이 1~100자</small>}
       </div>
-      <input id="login-id" name="login_id" autoComplete="username" autoCapitalize="none" spellCheck={false}
+      <input id="login-id" name="login_id" defaultValue={draft?.loginId} autoComplete="username" autoCapitalize="none" spellCheck={false}
         aria-describedby={login ? undefined : 'id-rule'} required pattern="\S+" title="공백 없이 입력하세요" maxLength={100}/>
     </div>
     {login ? <label>비밀번호<input name="password" type="password" required maxLength={128}
@@ -146,6 +163,12 @@ function AccountForm({ entry, enter, platform, mode, change }: Props & {
     {action.status}
     <button className="primary" disabled={action.busy}>{title}</button>
     {!login && <button className="back-link" type="button" disabled={action.busy}
-      onClick={() => change('sessions')}>이미 계정이 있어요 · 로그인</button>}
+      onClick={event => {
+        if (entry.invite) {
+          const form = new FormData(event.currentTarget.form!);
+          remember({ nickname: String(form.get('nickname')), loginId: String(form.get('login_id')) });
+        }
+        change('sessions');
+      }}>이미 계정이 있어요 · 로그인</button>}
   </form>;
 }

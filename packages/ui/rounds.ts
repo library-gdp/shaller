@@ -32,6 +32,38 @@ export type Detail = Round & {
   materials: { member_id: number; id: string; filename: string | null; url: string | null }[]
 }
 
+export function meetingPhase(round: Round, nowMs: number) {
+  if (round.closed_at !== null) return 'closed'
+  return nowMs < round.starts * 1000 ? 'upcoming' : 'started'
+}
+
+export function responseGroups(people: Participant[]) {
+  const enrolled = people.filter(p => p.enrolled)
+  return [
+    { label: '참석 예정', people: enrolled.filter(p => p.response === 'yes') },
+    { label: '불참 예정', people: enrolled.filter(p => p.response === 'no') },
+    { label: '미응답', people: enrolled.filter(p => p.response === null) },
+  ]
+}
+
+export async function saveMaterial(
+  api: Pick<Api, 'get' | 'send'>, round: Detail, memberId: number, fields: FormData, progress: (n: number) => void,
+) {
+  const path = 'meetings/' + round.id
+  const id = String(fields.get('id'))
+  const body = fields.has('file') ? fields : { id, url: String(fields.get('url')).trim() }
+  try {
+    await api.send('POST', path + '/materials', body, round.version, progress)
+  } catch (error) {
+    // A lost POST response can hide a committed upload. Never match on filename alone.
+    if ((error as { status?: number }).status !== 0) throw error
+    const latest = await api.get<Detail>(path)
+    if (!latest.materials.some(m => m.id === id && m.member_id === memberId)) throw error
+    return latest
+  }
+  return api.get<Detail>(path)
+}
+
 export function local(seconds: number, zone: string) {
   return Temporal.Instant.fromEpochMilliseconds(seconds * 1000).toZonedDateTimeISO(zone)
 }

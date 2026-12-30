@@ -3,10 +3,12 @@
 .ac-between { justify-content: space-between; }
 .ac-status { position: sticky; top: env(safe-area-inset-top, 0); z-index: 1; background: var(--bg); padding: 8px 0; }
 .ac-status:empty { display: none; }
-.ac-status:has(.ac-pending) { height: 0; padding: 0; margin-bottom: -16px; }
+.ac-status:has(.ac-detail-bar) { padding: 0; }
+.ac-summary { font-size: .95rem; }
+.ac-status:has(.ac-pending:only-child) { height: 0; padding: 0; margin-bottom: -16px; }
 .ac-status .ac-pending {
   position: absolute;
-  inset: 6px 0 auto;
+  inset: calc(100% + 6px) 0 auto;
   width: fit-content;
   max-width: 100%;
   margin-inline: auto;
@@ -27,20 +29,67 @@
   padding: 4px 10px;
 }
 .activity .ac-hero {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  align-items: center;
   color: #f7fffa;
-  background: linear-gradient(120deg, #104e46, #116b5b);
+  background: linear-gradient(105deg, #0d4c44, #116b5b);
   border-color: transparent;
-  gap: 18px;
+  gap: 24px;
   font-variant-numeric: tabular-nums;
 }
 .ac-hero .ac-tag { background: #cdf6e5; color: #0c4c42; }
-.ac-hero { container-type: inline-size; }
-.ac-hero h2 { font-size: clamp(1.12rem, 8cqi, 1.65rem); margin-bottom: 6px; }
+.ac-date { container-type: inline-size; }
+.ac-hero h2 { font-size: clamp(1.12rem, 7.4cqi, 1.7rem); margin-block: 9px 5px; }
 .ac-hero small { color: #d1ece4; }
 .ac-phase { font-size: .88rem; color: #cefaea; }
-.ac-attendance { border-top: 1px solid #ffffff40; padding-top: 14px; }
-.ac-attendance b { margin-left: auto; font-size: 1.15rem; }
-.ac-response { gap: 12px; }
+.ac-attendance, .ac-first-invite { border-left: 1px solid #ffffff40; padding-left: 24px; }
+.ac-first-invite { font-size: .9rem; }
+.ac-first-invite button { color: #0c4c42; background: #e3fff4; border-color: transparent; }
+.activity .ac-first-invite button:hover { color: #0c4c42; background: #fff; }
+.activity .ac-attendance summary {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr)) auto;
+  align-items: center;
+  gap: 4px;
+  text-align: center;
+  list-style: none;
+  color: #d1ece4;
+  font-size: .9rem;
+  font-weight: 500;
+}
+.ac-attendance summary::-webkit-details-marker { display: none; }
+.ac-attendance b { display: block; font-size: 1.3rem; color: white; }
+.ac-hero :focus-visible { outline-color: white; }
+.ac-names { display: grid; gap: 8px; font-size: .92rem; }
+.ac-names p { display: grid; grid-template-columns: 5em 1fr; gap: 8px; }
+.ac-names strong { color: #cefaea; }
+.ac-names button { justify-self: end; background: transparent; color: white; border-color: #ffffff70; }
+.activity .ac-names button:hover { background: #ffffff20; }
+.ac-response, .ac-mine, .ac-materials { gap: 10px; }
+.ac-roster-link { justify-content: flex-start; padding-inline: 10px; color: var(--accent); }
+.ac-roster-link small { margin-left: auto; font-size: .83rem; }
+.ac-personal > section + section { border-top: 1px solid var(--line); padding-top: 16px; }
+.ac-previous { border-top: 1px solid var(--line); }
+.ac-previous summary { color: var(--muted); font-size: .9rem; }
+.ac-previous summary span { color: var(--accent); margin-left: auto; }
+.activity .ac-previous summary svg:last-child { margin-left: 0; }
+.ac-mine .back-link { font-size: .87rem; padding-inline: 0; gap: 1px; }
+.ac-personal small { font-size: .87rem; }
+.ac-personal h2 { font-size: 1.1rem; }
+.ac-invite, .ac-invite > .stack { gap: 8px; }
+.ac-invite button { align-self: flex-start; }
+.ac-invite > details { border-top: 1px solid var(--line); }
+.ac-invite > details button { margin-top: 8px; }
+.ac-invite details:not([open]) summary { color: var(--muted); font-size: .9rem; font-weight: 500; }
+.study-notice {
+  background: var(--soft);
+  padding: 6px 16px;
+  margin-bottom: 16px;
+  border-radius: 12px;
+  justify-content: space-between;
+}
+.study-notice span { flex: 1 1 16rem; }
 .activity progress {
   width: 100%;
   height: 7px;
@@ -63,31 +112,36 @@
   color: var(--accent);
   background: var(--soft);
 }
-.ac-wide { min-height: 52px; gap: 10px; }
 .activity summary { cursor: pointer; font-weight: 700; min-height: 44px; padding-block: 9px; }
 .activity summary svg { vertical-align: middle; margin-inline: 4px; }
 .activity details[open] > summary { margin-bottom: 16px; }
 .activity .ac-adjust { padding-block: 10px; }
 .activity .ac-adjust[open] { padding-bottom: 20px; }
-.activity :is(.ac-adjust, .ac-own) summary {
+.activity :is(.ac-adjust, .ac-previous) summary {
   display: flex;
   align-items: center;
   gap: 6px;
   list-style: none;
 }
-.activity :is(.ac-adjust, .ac-own) summary::-webkit-details-marker { display: none; }
+.activity :is(.ac-adjust, .ac-previous) summary::-webkit-details-marker { display: none; }
 .activity summary svg:last-child { margin-left: auto; }
 .activity details[open] summary svg:last-child { transform: rotate(180deg); }
 .ac-entry { border-top: 1px solid var(--line); padding-top: 16px; }
 .ac-talks { container-type: inline-size; }
+.activity :is(.ac-talks, .ac-talk, .ac-response, .ac-review) { scroll-margin-top: calc(4rem + env(safe-area-inset-top, 0px)); }
+.ac-talk:focus { outline: 2px solid var(--accent); outline-offset: 6px; border-radius: 8px; }
 .ac-signup { display: grid; gap: 10px; }
-.ac-signup button { background: var(--soft); color: var(--accent); border-color: transparent; min-height: 48px; }
-@container (min-width: 365px) {
+.ac-signup button { flex: 1 0 auto; min-height: 48px; }
+.ac-signup button[type=submit] { background: var(--soft); color: var(--accent); border-color: transparent; }
+@container (min-width: 16rem) {
+  .ac-signup:not(:has(button[type=button])) { grid-template-columns: minmax(0, 1fr) auto; align-items: end; }
+}
+@container (min-width: 25rem) {
   .ac-signup { grid-template-columns: 1fr auto; align-items: end; }
 }
-.ac-own { color: var(--accent); }
-.ac-own > :not(summary) { color: var(--ink); }
-.ac-own .ac-entry { margin-top: 16px; }
+.ac-materials { margin-top: 8px; }
+.ac-materials [hidden] { display: none; }
+.ac-materials small { font-size: .86rem; }
 .ac-talk { gap: 6px; padding-top: 10px; }
 .initial {
   display: grid;
@@ -99,7 +153,13 @@
   border-radius: 50%;
   background: var(--soft);
 }
-.ac-search-heading { scroll-margin-top: 24px; }
+.ac-search { container-type: inline-size; }
+.ac-search form { display: grid; gap: 10px; align-items: end; }
+.ac-search form button { min-height: 48px; }
+@container (min-width: 15rem) {
+  .ac-search form { grid-template-columns: minmax(0, 1fr) auto; }
+}
+.ac-search-heading { scroll-margin-top: min(10rem, 30vh); }
 .ac-empty { text-align: center; padding: 22px 0; color: var(--muted); }
 .ac-empty svg { color: var(--accent); margin-bottom: 8px; }
 .activity .ac-link {
@@ -156,21 +216,27 @@
 .ac-calendar button small { font-size: .7rem; color: inherit; }
 .ac-calendar button + button { margin-top: 4px; }
 .ac-calendar [aria-current=date] { font-weight: 800; text-decoration: underline; text-underline-offset: 3px; }
-@media (min-width: 960px) {
-  .activity .ac-history { grid-template-columns: minmax(0, 1.15fr) minmax(0, .85fr); }
+@media (max-width: 959px) {
+  .activity .ac-hero { grid-template-columns: minmax(0, 1fr); gap: 12px; }
+  .ac-attendance, .ac-first-invite { border: none; border-top: 1px solid #ffffff40; padding: 10px 0 0; }
+  .ac-attendance b { font-size: 1.07rem; }
+  .activity .ac-attendance summary { padding-block: 0; font-size: .84rem; }
 }
 @media (max-width: 799px) {
-  .activity .ac-hero { gap: 12px; }
-  .ac-attendance { padding-top: 10px; }
-  .ac-response { gap: 10px; }
-  .ac-wide { min-height: 48px; padding-inline: 8px; }
-  .ac-adjust, .ac-own { font-size: .93rem; }
+  .ac-first-invite button { padding-inline: 9px; }
+  .ac-personal > section + section { padding-top: 10px; }
+  .ac-personal { gap: 12px; }
+  .ac-adjust { font-size: .93rem; }
   .ac-choice button { gap: 5px; }
   .activity .ac-adjust { padding-block: 6px; }
 }
 @media (max-width: 359px) {
-  .ac-group > .stack { gap: 12px; }
-  .activity .ac-hero, .activity .ac-response { padding: 12px 14px; gap: 8px; }
-  .ac-attendance { padding-top: 6px; }
+  .ac-group, .ac-group .stack { gap: 10px; }
+  .activity .ac-hero, .activity .ac-personal { padding: 12px; gap: 8px; }
+  .ac-attendance, .ac-first-invite { padding-top: 6px; }
+  .ac-first-invite svg { display: none; }
+  .ac-mine .row { gap: 4px; }
+  .ac-mine h2 { font-size: 1rem; }
+  .ac-roster-link { gap: 4px; padding-inline: 6px; }
   .ac-response small { font-size: .83rem; }
 }
