@@ -65,7 +65,9 @@ export function useActivityData<T>(load: () => Promise<T>) {
   }
 
   const feedback = <>
-    {busy && <p className="muted" role="status">{saving.current ? '처리 중…' : '불러오는 중…'}</p>}
+    {busy && <p className={data ? 'ac-pending' : 'muted'} role="status">
+      {saving.current ? '처리 중…' : '불러오는 중…'}
+    </p>}
     {!busy && message && <p role={alert ? 'alert' : 'status'}>{message}</p>}
     {failed && <button disabled={busy} onClick={() => reload()}><RefreshCw size={16}/> 다시 불러오기</button>}
   </>
