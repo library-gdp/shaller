@@ -2,10 +2,10 @@
 
 import { Activity as KeepState, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { Bell, CalendarDays, CircleEllipsis, History, Megaphone, Settings2, UsersRound } from 'lucide-react';
-import type { Account, Api, ListPosition, ScreenProps } from './types.ts';
+import type { Account, Api, ListPosition, MeetingTarget, ScreenProps } from './types.ts';
 import type { Platform } from './platform.ts';
 import { accessLink, client, failure } from './api.ts';
-import { message, restorePosition } from './Common.tsx';
+import { listPosition, message, restorePosition } from './Common.tsx';
 import Activity from './Activity.tsx';
 import Access, { type Entry, type Recovery } from './Access.tsx';
 import Board from './Board.tsx';
@@ -18,14 +18,17 @@ const tabs = [
   ['board', '게시판', Megaphone], ['more', '더보기', CircleEllipsis],
 ] as const;
 type Page = Exclude<ScreenProps['page'], 'meeting'> | 'board' | 'more' | 'settings' | 'inbox';
-type Route = { page: Page; id?: number; meeting?: number };
+type Route = {
+  page: Page; id?: number; meeting?: number; target?: MeetingTarget;
+  closed?: { id: number; round_no: number };
+};
 const titles = {
   current: '현재 회차', history: '기록', members: '구성원', board: '게시판', more: '내 설정',
   settings: '운영 설정', inbox: '알림함',
 };
 
-function Brand() {
-  return <div className="brand"><span aria-hidden="true"><i/><i/><i/></span>Shaller</div>;
+function Brand({ compact = false }: { compact?: boolean }) {
+  return <div className="brand"><span aria-hidden="true"><i/><i/><i/></span>{!compact && 'Shaller'}</div>;
 }
 
 export default function App({ platform }: { platform?: Platform }) {
@@ -39,8 +42,9 @@ export default function App({ platform }: { platform?: Platform }) {
     setEntry(undefined);
     setPush(undefined);
     const api = client(platform, undefined, active);
+    let link: ReturnType<typeof accessLink> = null;
     try {
-      const link = url && accessLink(url);
+      link = url ? accessLink(url) : null;
       if (link && link.kind === 'recovery') {
         const recovery = await api.send<Recovery>('POST', 'recovery/open', { secret: link.secret });
         if (active()) setEntry({ api, recovery });
@@ -50,15 +54,18 @@ export default function App({ platform }: { platform?: Platform }) {
         if (error.status !== 401) throw error;
       });
       if (!active()) return;
-      if (account) return setEntry({ api, account });
+      if (account) return setEntry({ api, account, signedInInvite: link?.kind === 'invite' });
       if (url && !link) throw failure(422, 'invalid_link');
       if (link) {
         const { valid } = await api.send<{ valid: boolean }>('POST', 'invite/preview', { secret: link.secret });
-        if (!valid) throw failure(422, 'invalid_link');
+        if (!valid) throw failure(422, 'invalid_invite');
       }
       if (active()) setEntry({ api, invite: link ? link.secret : undefined, login });
     } catch (e) {
-      if (active()) setEntry({ api, error: message(e) });
+      const invalid = (e as { code?: string }).code === 'invalid_invite';
+      const inviteProblem = url && link?.kind === 'invite'
+        ? { retry: invalid ? undefined : () => void enter(url) } : undefined;
+      if (active()) setEntry({ api, error: message(e), inviteProblem });
     }
   }, [platform]);
   useEffect(() => {
@@ -94,18 +101,19 @@ export default function App({ platform }: { platform?: Platform }) {
         : <p role="status">접속 확인 중…</p>}
     </div>
   </section></main>;
-  return <Workspace key={epoch.current} initial={entry.account} api={api} enter={enter}
+  return <Workspace key={epoch.current} initial={entry.account} api={api} enter={enter} signedInInvite={entry.signedInInvite}
     platform={platform} device={device} push={push} clearPush={() => setPush(undefined)}/>;
 }
 
-function Workspace({ initial, api, enter, platform, push, device, clearPush }: {
+function Workspace({ initial, api, enter, platform, push, device, clearPush, signedInInvite }: {
   initial: Account; api: Api; enter: () => void; platform?: Platform;
-  push?: string; device?: string; clearPush: () => void;
+  push?: string; device?: string; clearPush: () => void; signedInInvite?: boolean;
 }) {
   const [account, setAccount] = useState(initial);
+  const [showInviteHint, setShowInviteHint] = useState(signedInInvite);
   const [route, navigate] = useState<Route>({ page: 'current' });
-  const { page, id, meeting } = route;
-  const title = meeting ? '회차 상세' : titles[page];
+  const { page, id, meeting, target, closed } = route;
+  const title = meeting ? (target === 'records' ? '회차 출석부' : '회차 상세') : titles[page];
   const main = useRef<HTMLElement>(null);
   const rail = useRef<HTMLElement>(null);
   const [bottomNav, setBottomNav] = useState(false);
@@ -113,16 +121,16 @@ function Workspace({ initial, api, enter, platform, push, device, clearPush }: {
   const [error, setError] = useState('');
   const [online, setOnline] = useState(navigator.onLine);
   const { me, study, admin } = account;
-  const go = useCallback((page: Page | 'meeting', id?: number, from?: ListPosition) => {
+  const go = useCallback((page: Page | 'meeting', id?: number, from?: ListPosition, target?: MeetingTarget) => {
     if (page === 'meeting') {
       origin.current = from ?? null;
-      navigate(previous => ({ ...previous, meeting: id }));
+      navigate(previous => ({ ...previous, meeting: id, target }));
     } else {
       origin.current = null;
       navigate({ page, id });
     }
   }, []);
-  function back() { navigate({ page, id }); }
+  function back() { navigate({ page, id, closed }); }
   useLayoutEffect(() => {
     document.title = title + ' · Shaller';
     restorePosition(meeting ? null : origin.current);
@@ -180,7 +188,7 @@ function Workspace({ initial, api, enter, platform, push, device, clearPush }: {
       <div className="identity"><strong>{me.nickname}</strong><small>{admin ? '운영자' : '구성원'}</small></div>
     </aside>
     <div className="content">
-      <header className="mast">{current ? <><Brand/><h1>{study.name}</h1></> : <strong>{study.name}</strong>}
+      <header className="mast">{current ? <><Brand compact/><h1>{study.name}</h1></> : <strong>{study.name}</strong>}
         <button aria-label="알림함" aria-current={page === 'inbox' ? 'page' : undefined}
           onClick={() => meeting && page === 'inbox' ? back() : go('inbox')}><Bell size={21}/></button>
       </header>
@@ -190,14 +198,28 @@ function Workspace({ initial, api, enter, platform, push, device, clearPush }: {
         {/* Keep the originating list, month, drafts and selection while detail is open.
             React reconnects its data effects when the list becomes visible again. */}
         <KeepState mode={meeting ? 'hidden' : 'visible'}>
+          {page === 'current' && showInviteHint && <div className="row study-notice">
+            <span role="status">로그인 중인 {me.nickname}님의 스터디를 열었어요. 새 계정으로 참여하려면 더보기에서 로그아웃한 뒤 초대 링크를 다시 여세요.</span>
+            <button className="back-link" onClick={() => setShowInviteHint(false)}>확인</button>
+          </div>}
+          {closed && <div className="row study-notice">
+            <span role="status">{closed.round_no}회차를 종료하고 다음 회차를 열었어요.</span>
+            <button className="back-link" onClick={event => go('meeting', closed.id, listPosition(event.currentTarget))}>
+              {closed.round_no}회차 기록 보기
+            </button>
+          </div>}
           {page === 'board' ? <Board {...account} api={api}/> :
             page === 'settings' ? admin && <Settings study={study} api={api} refresh={refresh}/> :
             page === 'inbox' ? <Inbox api={api} zone={study.zone} go={go} push={push} clearPush={clearPush}/> :
             page === 'more' ? <Profile {...account} api={api} platform={platform} refresh={refresh}
               manage={() => go('settings')} logout={() => enter()}/> :
-            <Activity {...account} api={api} page={page} id={id} go={go} refresh={refresh}/>}
+            <Activity key={closed?.id} {...account} api={api} page={page} id={id} go={go} refresh={refresh}/>}
         </KeepState>
-        {meeting && <Activity {...account} api={api} page="meeting" id={meeting} go={go} refresh={refresh}
+        {meeting && <Activity {...account} api={api} page="meeting" id={meeting} target={target} go={go} refresh={refresh}
+          onClosed={closed => {
+            origin.current = null;
+            navigate(previous => previous.meeting === closed.id ? { page: 'current', closed } : previous);
+          }}
           back={{ label: titles[page] + (page === 'current' ? '로' : '으로'), returnToList: back }}/>}
       </main>
     </div>

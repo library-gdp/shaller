@@ -14,6 +14,8 @@ const messages: Record<number, string> = {
 const details: Record<string, string> = {
   already_logged_in: '이미 로그인되어 있어요. 처음으로 돌아가 주세요.',
   invalid_link: '유효하지 않거나 만료된 링크예요. 새 링크를 요청해 주세요.',
+  invalid_invite: '이 초대 링크로는 참여할 수 없어요. 스터디 운영자에게 새 초대 링크를 요청해 주세요.',
+  copy_unavailable: '자동 복사가 안 돼요. 아래 링크를 직접 복사해 주세요.',
   invalid_credentials: 'ID 또는 비밀번호가 올바르지 않아요.',
   id_taken: '이미 사용 중인 ID예요. 기존 계정으로 로그인하거나 다른 ID를 입력하세요.',
 };
@@ -79,7 +81,7 @@ export function client(platform?: Platform, member?: number, active = () => true
       const { error } = await response.json().catch(() => ({}));
       check();
       if (member && (response.status === 401 || error === 'member_changed')) reset();
-      throw failure(response.status, error);
+      throw failure(response.status, path === 'join' && error === 'invalid_link' ? 'invalid_invite' : error);
     }
     let value;
     try {

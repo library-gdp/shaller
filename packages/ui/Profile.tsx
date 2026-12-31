@@ -36,7 +36,10 @@ export function Inbox({ api, zone, go, push, clearPush }: {
         if (current) {
           const target = /^\/(meetings|members)\/(\d+)$/.exec(current.target);
           if (!current.invalid && target) {
-            return go(target[1] === 'members' ? 'members' : 'meeting', Number(target[2]), from);
+            if (target[1] === 'members') return go('members', Number(target[2]), from);
+            const section = current.kind === 'unanswered' ? 'response' :
+              current.kind === 'material' || current.kind === 'signup' ? 'talks' : undefined;
+            return go('meeting', Number(target[2]), from, section);
           }
           break;
         }
