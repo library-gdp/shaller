@@ -3,7 +3,7 @@ import { isIP } from 'node:net';
 import { once } from 'node:events';
 import next from 'next';
 import { randomUUID } from 'node:crypto';
-import { diagnostic } from './src/server/diagnostics.ts';
+import { log } from './src/server/logging.ts';
 import { status } from './src/server/db/migrate.ts';
 import { runJobs } from './src/server/jobs/index.ts';
 
@@ -15,7 +15,7 @@ export function schedule(job) {
     try {
       await job();
     } catch (error) {
-      console.error(JSON.stringify({ ...diagnostic(error), job: 'scheduled', result: 'failed' }));
+      log({ event: 'job.failed', error });
     } finally {
       running = false;
     }
@@ -30,6 +30,7 @@ async function checkReady() {
 }
 
 async function health(path, res, probe) {
+  const started = performance.now();
   const requestId = randomUUID();
   res.setHeader('X-Request-Id', requestId);
   res.setHeader('Content-Type', 'application/json');
@@ -39,7 +40,7 @@ async function health(path, res, probe) {
     await probe();
     res.end('{"status":"ready"}');
   } catch (error) {
-    console.error(JSON.stringify({ ...diagnostic(error), requestId, method: 'GET', path, status: 503 }));
+    log({ event: 'health.ready_failed', requestId, method: 'GET', path, status: 503, started, error });
     res.statusCode = 503;
     res.end('{"status":"unavailable"}');
   }
@@ -72,6 +73,7 @@ if (import.meta.main) {
   const server = createServer(requestHandler(app.getRequestHandler(), TRUSTED_PROXY_IP));
   server.listen(Number(PORT));
   await once(server, 'listening');
+  log({ event: 'server.listening' });
   server.once('close', schedule(async () => {
     await checkReady();
     await runJobs();

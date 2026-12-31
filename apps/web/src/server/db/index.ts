@@ -1,4 +1,5 @@
 import pg, { type PoolClient } from 'pg';
+import { log } from '../logging.ts';
 
 export const types = new pg.TypeOverrides();
 types.setTypeParser(pg.types.builtins.INT8, value => {
@@ -8,7 +9,7 @@ types.setTypeParser(pg.types.builtins.INT8, value => {
 });
 
 export const pool = new pg.Pool({ connectionString: process.env.DATABASE_URL, connectionTimeoutMillis: 3000, types });
-pool.on('error', () => console.error('Idle PostgreSQL connection lost'));
+pool.on('error', error => log({ event: 'db.pool_error', error }));
 
 export async function transaction<T>(
   run: (client: PoolClient) => Promise<T>,

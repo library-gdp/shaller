@@ -1,17 +1,36 @@
 import { randomUUID } from 'node:crypto';
+import { readFile, stat, symlink, writeFile } from 'node:fs/promises';
+import { join } from 'node:path';
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import pg from 'pg';
 import { hashPassword, verifyPassword } from '../apps/web/src/server/usecases/credentials.ts';
 import { handle } from '../apps/web/src/server/usecases/http.ts';
+import { writeAudit } from '../apps/web/src/server/audit.ts';
 import { recover } from '../apps/web/src/server/admin.ts';
 import { types } from '../apps/web/src/server/db/index.ts';
 import { migrate } from '../apps/web/src/server/db/migrate.ts';
+import { auditDir } from './fixtures/audit.ts';
 
 const origin = 'https://study.example';
 process.env.APP_ORIGIN = origin;
 process.env.ANDROID_ORIGIN = 'https://localhost';
 const url = origin + '/api/v1/';
+
+test('an unsafe audit destination cannot expose records or change the request result', async t => {
+  const target = join(auditDir, 'private');
+  await writeFile(target, 'unchanged', { mode: 0o600 });
+  await symlink(target, join(auditDir, '1970-01-01.jsonl'));
+  const info = t.mock.method(console, 'info', () => {});
+  const error = t.mock.method(console, 'error', () => {});
+  await writeAudit({ time: 1, study: 10, actor: 20, action: 'POST members/30/recovery', target: '30' }, 201);
+  assert.equal(await readFile(target, 'utf8'), 'unchanged');
+  assert.equal(info.mock.callCount(), 0);
+  assert.equal(error.mock.callCount(), 1);
+  const record = JSON.parse(error.mock.calls[0].arguments[0]);
+  assert.equal(record.event, 'audit.write_failed');
+  assert.deepEqual(Object.keys(record).sort(), ['app', 'event', 'level', 'logType', 'schema', 'time']);
+});
 
 test('password verification uses a fresh salt and does not accept an unknown account', async () => {
   const password = '학습 모임 2026';
@@ -22,7 +41,9 @@ test('password verification uses a fresh salt and does not accept an unknown acc
   assert.equal(await verifyPassword(password), false);
 });
 
-test('web CSRF, app preflight and request boundary', async () => {
+test('web CSRF, app preflight and request boundary', async t => {
+  const info = t.mock.method(console, 'info', () => {});
+  const error = t.mock.method(console, 'error', () => {});
   const response = await handle(new Request(url + 'csrf'));
   assert.match(response.headers.get('set-cookie')!, /__Host-.*Secure; HttpOnly; SameSite=Lax/);
   assert.equal(response.headers.get('cache-control'), 'no-store');
@@ -35,6 +56,7 @@ test('web CSRF, app preflight and request boundary', async () => {
   assert.equal(preflight.headers.get('access-control-allow-origin'), 'https://localhost');
   assert.equal((await handle(new Request(url + 'sessions', { method: 'POST', headers: { 'x-platform': 'android' },
     body: 'x'.repeat(300000) }))).status, 413);
+  assert.equal(info.mock.callCount() + error.mock.callCount(), 0);
 });
 
 type Login = { me: { id: number }; token: string };
@@ -96,10 +118,23 @@ test('study isolation, session lifecycle and atomic account commands', { skip: !
   const signedIn = await api(201, 'POST sessions', undefined, ownerLogin);
   assert.deepEqual(await api(200, 'GET study/invite', signedIn), invite);
   assert.deepEqual(await api(200, 'POST study/invite', signedIn, {}, 2), invite);
+  const info = t.mock.method(console, 'info', () => {});
+  const error = t.mock.method(console, 'error', () => {});
   const rotations = await Promise.all([1, 2].map(() => handle(new Request(url + 'study/invite/rotate', {
     method: 'POST', headers: { 'if-member': String(admin.me.id), 'if-match': '2', authorization: 'Bearer ' + admin.token },
   }), pool)));
   assert.deepEqual(rotations.map(r => r.status).sort(), [201, 409]);
+  assert.equal(info.mock.callCount() + error.mock.callCount(), 0);
+  info.mock.restore();
+  error.mock.restore();
+  const auditFile = join(auditDir, '2026-03-01.jsonl');
+  assert.equal((await stat(auditFile)).mode & 0o777, 0o600);
+  const audit = (await readFile(auditFile, 'utf8')).trim().split('\n').map(line => JSON.parse(line))
+    .filter(entry => entry.action === 'POST study/invite/rotate');
+  assert.deepEqual(audit.sort((a, b) => a.status - b.status), [201, 409].map(status => ({
+    time: instant / 1000, study: first.study.id, actor: admin.me.id, action: 'POST study/invite/rotate',
+    target: String(first.study.id), status,
+  })));
   const session = { login_id: 'guest-id', password };
   const current = await rotations.find(r => r.status === 201)!.json();
   const invitation = { secret: secret(current.invite_link), nickname: 'guest', ...session };
@@ -305,7 +340,8 @@ test('internal API errors log an opaque request ID and safe route, without user 
   t.mock.method(source, 'connect', () => {
     throw Object.assign(new Error('secret'), { code: '42703', detail: 'secret' });
   });
-  for (const route of ['sessions', 'studies', 'secret']) {
+  for (const [route, template] of [['sessions', 'sessions'], ['studies', 'studies'], ['secret', 'unknown'],
+    ['meetings/123456/close', 'meetings/:id/close']]) {
     const response = await handle(new Request(url + route + '?secret', {
       method: 'POST', headers: { 'x-platform': 'android', cookie: 'secret', 'content-type': 'application/json' },
       body: JSON.stringify({ password: 'secret' }),
@@ -313,10 +349,18 @@ test('internal API errors log an opaque request ID and safe route, without user 
     assert.deepEqual(await response.json(), { error: 'internal' });
     assert.equal(response.status, 500);
     const message = log.mock.calls.at(-1)!.arguments[0];
-    assert.doesNotMatch(message, /secret/);
+    assert.doesNotMatch(message, /secret|meetings\/123456|[\r\n]/);
     const event = JSON.parse(message);
     assert.equal(event.requestId, response.headers.get('x-request-id'));
-    assert.equal(event.path, '/api/v1/' + (route === 'secret' ? 'unknown' : route));
+    assert.equal(event.path, '/api/v1/' + template);
+    assert.equal(event.event, 'http.request');
+    assert.equal(event.level, 'error');
+    assert.equal(event.logType, 'app');
+    assert.equal(event.method, 'POST');
+    assert.equal(event.status, 500);
+    assert.ok(Number.isInteger(event.durationMs) && event.durationMs >= 0);
+    assert.equal(event.category, 'postgres');
     assert.equal(event.postgres, '42703');
   }
+  assert.equal(log.mock.callCount(), 4);
 });

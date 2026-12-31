@@ -7,6 +7,7 @@ import { recover } from '../apps/web/src/server/admin.ts';
 import { types } from '../apps/web/src/server/db/index.ts';
 import { migrate, status } from '../apps/web/src/server/db/migrate.ts';
 import { handle } from '../apps/web/src/server/usecases/http.ts';
+import './fixtures/audit.ts';
 
 const origin = 'https://migration.example';
 process.env.APP_ORIGIN = origin;

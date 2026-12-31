@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { requestHandler, schedule } from '../apps/web/server.mjs';
+import { pool } from '../apps/web/src/server/db/index.ts';
+import { SchemaError } from '../apps/web/src/server/diagnostics.ts';
 
 test('ignore untrusted forwarding headers by default', () => {
   const req = {
@@ -47,7 +49,13 @@ test('jobs run immediately, skip overlap, resume after failure and can stop', as
   gate.reject(new Error('secret'));
   await Promise.resolve();
   const message = log.mock.calls[0].arguments[0];
-  assert.equal(JSON.parse(message).result, 'failed');
+  const event = JSON.parse(message);
+  assert.equal(event.event, 'job.failed');
+  assert.equal(event.job, 'scheduled');
+  assert.equal(event.result, 'failed');
+  assert.equal(event.category, 'application');
+  assert.equal(event.level, 'error');
+  assert.equal(Object.hasOwn(event, 'requestId'), false);
   assert.doesNotMatch(message, /secret/);
   t.mock.timers.tick(59_999);
   assert.equal(calls, 1);
@@ -76,9 +84,38 @@ test('live skips PostgreSQL, ready fails closed and never exposes driver details
     if (code === 503) {
       const message = log.mock.calls[0].arguments[0];
       assert.doesNotMatch(message, /secret/);
-      assert.equal(JSON.parse(message).requestId, headers.get('x-request-id'));
-      assert.equal(JSON.parse(message).postgres, '42703');
+      const event = JSON.parse(message);
+      assert.equal(event.requestId, headers.get('x-request-id'));
+      assert.equal(event.event, 'health.ready_failed');
+      assert.equal(event.path, '/api/health/ready');
+      assert.equal(event.status, 503);
+      assert.ok(Number.isInteger(event.durationMs) && event.durationMs >= 0);
+      assert.equal(event.postgres, '42703');
     }
   }
   assert.equal(calls, 2);
+  assert.equal(log.mock.callCount(), 1);
+});
+
+test('schema and pool failures only emit controlled categories and SQLSTATE', async t => {
+  const log = t.mock.method(console, 'error', () => {});
+  const handler = requestHandler(assert.fail, undefined, async () => { throw new SchemaError('private detail'); });
+  await handler({ method: 'GET', url: '/api/health/ready', headers: {}, socket: {} }, { setHeader() {}, end() {} });
+  for (const code of ['57P01', 'EPIPE']) {
+    pool.emit('error', Object.assign(new Error('private connection'), { code, detail: 'private SQL' }));
+  }
+  const events = log.mock.calls.map(({ arguments: [line] }) => {
+    assert.doesNotMatch(line, /private|EPIPE|[\r\n]/);
+    const { event, category, postgres, time, level, app, schema, logType } = JSON.parse(line);
+    assert.equal(time, new Date(time).toISOString());
+    assert.equal(level, 'error');
+    assert.equal(logType, 'app');
+    assert.ok(app && schema);
+    return [event, category, postgres];
+  });
+  assert.deepEqual(events, [
+    ['health.ready_failed', 'schema', undefined],
+    ['db.pool_error', 'postgres', '57P01'],
+    ['db.pool_error', 'postgres', undefined],
+  ]);
 });

@@ -143,15 +143,28 @@ awk '
   END { if (!db || !origin) exit 1 }
 ' "$envfile" || { echo 'Invalid server.env' >&2; exit 1; }
 db_options=(--pull=never --network shaller-net --env-file "$envfile")
+server_options=(--env-file "$envfile")
+# Older images have no node-owned mount point and must not initialize this volume.
+audit=$(docker image inspect --format '{{index .Config.Labels "cloud.mypersonalagent.shaller.audit-volume"}}' "$image")
+if [[ $audit == 1 ]]; then
+  server_options+=(--mount type=volume,src=shaller-audit,dst=/var/lib/shaller/audit
+    -e SHALLER_AUDIT_DIR=/var/lib/shaller/audit)
+fi
 options=(--pull=never --init --name shaller-candidate --network app-services --network shaller-net
-  --env-file "$envfile" -e PORT=31765)
+  "${server_options[@]}" -e PORT=31765)
 if grep -Fxq 'GOOGLE_APPLICATION_CREDENTIALS=/run/shaller/firebase.json' "$envfile"; then
   options+=(--mount "type=bind,src=$PWD/secrets/firebase.json,dst=/run/shaller/firebase.json,readonly")
 fi
 # Resolve the same URI with the application's pg driver. Never put credentials
 # in pg_dump argv, the SSH stream, the database helper's logs or shell variables.
-docker run --rm --log-driver=none --network none --env-file "$envfile" "$image" node -e '
+docker run --rm --log-driver=none --network none "${server_options[@]}" "$image" node -e '
   const env = process.env;
+  if (env.SHALLER_AUDIT_DIR) {
+    const fs = require("node:fs");
+    const audit = fs.lstatSync(env.SHALLER_AUDIT_DIR);
+    if (!audit.isDirectory() || (audit.mode & 0o077)) process.exit(1);
+    fs.accessSync(env.SHALLER_AUDIT_DIR, fs.constants.W_OK | fs.constants.X_OK);
+  }
   const url = new URL(env.DATABASE_URL);
   const ttl = Number(env.SESSION_TTL_SECONDS ?? 2592000);
   const mode = url.searchParams.get("sslmode") ?? "disable";

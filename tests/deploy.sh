@@ -66,6 +66,7 @@ case "$1" in
   image)
     case "$*" in
       *migration-cli*) if [[ $FAIL != outdated ]]; then echo 1; fi ;;
+      *audit-volume*) if [[ $FAIL != legacy-audit ]]; then echo 1; fi ;;
       *postgres:17*) echo sha256:postgres ;;
       *) echo sha256:app ;;
     esac ;;
@@ -120,6 +121,8 @@ check_server() {
   grep -Fxq 'network inspect app-services shaller-net' "$CALLS"
   grep -Fxq "pull docker.io/example/server:$1" "$CALLS"
   grep -Eq '^create .* --network app-services --network shaller-net .* -e PORT=31765 ' "$CALLS"
+  grep -Eq '^create .* --mount type=volume,src=shaller-audit,dst=/var/lib/shaller/audit ' "$CALLS"
+  grep -Eq '^run .* --mount type=volume,src=shaller-audit,dst=/var/lib/shaller/audit .* node -e ' "$CALLS"
   grep -Fq -- "--env-file $SHALLER_DIR/.deploy/server.env " "$CALLS"
   grep -Eq '^create .* sha256:app$' "$CALLS"
   grep -Eq '^run .* --network shaller-net .* sha256:app node apps/web/src/server/db/migrate.ts$' "$CALLS"
@@ -176,8 +179,13 @@ if grep -Fq "$DOCKERHUB_PASSWORD" "$temp/log" "$CALLS" "$CALLS.ssh"; then exit 1
 [[ -z $(ls -A "$TMPDIR") ]]
 check_server latest
 if grep -Fq 'fixture-secret' "$temp/log" "$CALLS" "$CALLS.ssh"; then exit 1; fi
-if grep -q -- '--mount' "$CALLS"; then exit 1; fi
+if grep -q -- '--mount type=bind' "$CALLS"; then exit 1; fi
 if grep -q 'previous' "$CALLS"; then exit 1; fi
+
+reset_calls
+FAIL=legacy-audit bash ci/deploy-ssh.sh false
+grep -Fxq 'rename candidate shaller-server' "$CALLS"
+if grep -q -- 'src=shaller-audit' "$CALLS"; then exit 1; fi
 
 export EXISTING=shaller-server SCHEMA=legacy
 echo 'GOOGLE_APPLICATION_CREDENTIALS=/run/shaller/firebase.json' >> "$temp/server.env"

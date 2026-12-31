@@ -9,7 +9,10 @@ WORKDIR /app
 ARG APP_VERSION
 LABEL org.opencontainers.image.version=$APP_VERSION
 LABEL cloud.mypersonalagent.shaller.migration-cli="1"
+LABEL cloud.mypersonalagent.shaller.audit-volume="1"
 ENV APP_VERSION=$APP_VERSION NODE_ENV=production NEXT_TELEMETRY_DISABLED=1
+ENV SHALLER_AUDIT_DIR=/var/lib/shaller/audit
+RUN install -d -o node -g node -m 0700 "$SHALLER_AUDIT_DIR"
 COPY --from=build /app/package.json ./
 COPY --from=build /app/node_modules ./node_modules
 COPY --from=build /app/packages ./packages

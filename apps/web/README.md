@@ -13,6 +13,7 @@ Shaller는 HTTP로 요청을 받는다. 운영 환경에서는 [Nginx Proxy Mana
 | ANDROID_ORIGIN | 앱 WebView에서 사용하는 출처 하나. 예시 `https://localhost`. 생략하면 CORS를 허용하지 않는다. |
 | SESSION_TTL_SECONDS | 세션 수명. 기본 2,592,000초 |
 | MATERIAL_DISK_PATH | PostgreSQL 디스크 잔량을 확인할 마운트 경로. 기본 현재 디렉터리 |
+| SHALLER_AUDIT_DIR | 로컬 실행 시 운영자 감사 파일을 저장할 전용 디렉터리. 기본값은 `~/.local/state/shaller/audit`이다. Jenkins 배포에서는 `/var/lib/shaller/audit`로 고정한다. |
 | PUSH_TOKEN_KEY | 앱 푸시 토큰 암호화에 사용하는 32바이트 키의 Base64 문자열 |
 | GOOGLE_APPLICATION_CREDENTIALS | Firebase Admin SDK의 서비스 계정 파일 경로. Jenkins 배포에서 `/run/shaller/firebase.json`을 지정하면 `$SHALLER_DIR/secrets/firebase.json`만 읽기 전용으로 마운트한다. |
 | TEST_DATABASE_URL | 격리된 통합 시험용 PostgreSQL 연결 문자열. 마이그레이션 시험의 비활성 FK 재현은 일회성 슈퍼유저로만 실행 |
@@ -43,6 +44,29 @@ npm run --silent recover-admin -- 1
 ```
 
 표준 출력의 `recovery_link`를 운영자 본인에게만 직접 전달한다. 출력은 로그에 수집하지 않는다. 표준 오류의 감사 기록에는 비밀값이 없다. 재발급하면 이전 링크와 변경 권한은 즉시 무효화된다. 일반 구성원용 링크는 소속 운영자가 구성원 탭에서 발급한다.
+
+## 서버 로그와 운영자 감사 기록
+
+서버가 직접 기록하는 이벤트는 한 줄에 JSON 객체 하나로 출력한다. 공통 필드는 UTC 시각 `time`, `level`, `event`, `logType="app"`, 앱 버전 `app`, DB 스키마 버전 `schema`다. 버전 확인 전에는 각각 `local`, `unknown`을 쓴다. Next.js 자체 기동 메시지는 평문일 수 있다.
+
+| 이벤트 | 출력 | 의미 |
+| --- | --- | --- |
+| `server.listening` | stdout · info | HTTP 수신 시작. DB 준비 여부는 별도 readiness로 확인한다. |
+| `http.request` | stderr · error | API 5xx 응답 |
+| `health.ready_failed` | stderr · error | 준비 검사 503 응답 |
+| `job.failed` | stderr · error | 예약 작업 실패 |
+| `db.pool_error` | stderr · error | 유휴 PostgreSQL 연결 오류 |
+| `audit.write_failed` | stderr · error | 감사 파일 기록 실패. 디렉터리 권한과 디스크 잔량을 확인한다. |
+
+HTTP 오류는 응답의 `X-Request-Id`와 본문의 `requestId`로 대조한다. `path`는 경로 템플릿이고 `durationMs`는 응답을 결정할 때까지 걸린 밀리초다. API 성공·4xx와 정상 상태 검사는 기록하지 않는다. Loki에서 `service_name="shaller-server"`는 수집 측에서 지정한다. 요청 ID는 본문에서 검색한다.
+
+```logql
+{project="shaller", service_name="shaller-server"} | json | __error__="" | requestId="요청 ID"
+```
+
+운영자 변경의 성공·거절 내역은 UTC 날짜별 `YYYY-MM-DD.jsonl` 파일에 기록한다. 디렉터리는 0700, 파일은 0600 권한으로 만든다. Jenkins 배포는 전용 Docker 볼륨 `shaller-audit`을 서버 교체 후에도 유지한다. 직접 Docker로 실행할 때도 `/var/lib/shaller/audit`에 영속 볼륨을 연결한다. 감사 파일은 공용 로그 수집에서 제외하고 접근을 제한한다. 자동 삭제하지 않으므로 보관 기간과 디스크 잔량을 관리한다.
+
+감사 기록은 트랜잭션 결과가 정해진 뒤에 쓴다. 쓰기 실패 시 API 결과는 유지되고 해당 기록은 누락될 수 있다. 표준 스트림에는 실패 이벤트만 남긴다. 이전 버전의 Docker 출력에는 운영자 식별자가 남아 있을 수 있으므로 공용 수집을 시작하기 전에 대상 컨테이너와 수집 범위를 확인한다.
 
 ## 인증과 동시 수정
 
