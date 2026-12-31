@@ -9,6 +9,7 @@ import { runJobs } from '../apps/web/src/server/jobs/index.ts';
 import { createStudy } from '../apps/web/src/server/usecases/accounts.ts';
 import { digest, secret } from '../apps/web/src/server/usecases/credentials.ts';
 import { handle } from '../apps/web/src/server/usecases/http.ts';
+import './fixtures/audit.ts';
 
 const connectionString = process.env.TEST_DATABASE_URL;
 

@@ -14,6 +14,7 @@ cleanup() {
   for name in shaller-server shaller-candidate shaller-previous shaller-migration shaller-backup shaller-restore db; do
     "$REAL_DOCKER" rm -fv "$PREFIX$name" >/dev/null 2>&1 || true
   done
+  "$REAL_DOCKER" volume rm "${PREFIX}shaller-audit" >/dev/null 2>&1 || true
   "$REAL_DOCKER" network rm "${PREFIX}app-services" "${PREFIX}shaller-net" >/dev/null
   rm -rf "$temp"
 }
@@ -44,6 +45,7 @@ esac
 args=()
 for arg in "$@"; do
   case "$arg" in
+    type=volume,src=shaller-audit,*) arg=${arg/src=shaller-audit/src=${PREFIX}shaller-audit} ;;
     app-services|shaller-net|shaller-server|shaller-candidate|shaller-previous|shaller-migration|shaller-backup|shaller-restore)
       if [[ $arg == shaller-restore && ${BAD_ARCHIVE:-} == yes ]]; then exec </dev/null; fi
       arg=$PREFIX$arg ;;
@@ -68,12 +70,27 @@ check_api() {
       method: "POST", headers: {"x-platform": "android", "content-type": "application/json"},
       body: JSON.stringify(body), signal: AbortSignal.timeout(5000)
     });
-    if (response.status !== 201 || (await response.json()).me.nickname !== "admin") process.exit(1);
+    const { me, token } = await response.json();
+    if (response.status !== 201 || me.nickname !== "admin") process.exit(1);
+    if (path === "studies") {
+      const invite = await fetch("http://127.0.0.1:31765/api/v1/study/invite", {
+        method: "POST", headers: { authorization: "Bearer " + token, "if-member": String(me.id), "if-match": "1" },
+        signal: AbortSignal.timeout(5000)
+      });
+      if (invite.status !== 201) process.exit(1);
+    }
     console.log(path, response.status);
   ' "$1"
 }
 bash ci/deploy.sh false
 check_api studies
+docker logs "$server" 2>&1 | docker exec -i "$server" node -e '
+  const lines = require("node:fs").readFileSync(0, "utf8");
+  if (/local-fixture|local-owner|invite_link|"actor"|"target"|study\/invite/.test(lines)) process.exit(1);
+  const events = lines.split("\n").filter(line => line.startsWith("{")).map(line => JSON.parse(line));
+  if (events.length !== 1 || events[0].event !== "server.listening" ||
+      events[0].level !== "info" || events[0].logType !== "app") process.exit(1);
+'
 first=$(docker inspect --format '{{.Id}}' "$server")
 if BAD_ARCHIVE=yes bash ci/deploy.sh true; then exit 1; fi
 [[ $(docker inspect --format '{{.Id}}' "$server") == "$first" ]]
@@ -86,6 +103,17 @@ check_api sessions
 bash ci/deploy.sh true
 [[ $(docker inspect --format '{{.Id}}' "$server") != "$first" ]]
 check_api sessions
+# A new server container can read the restricted audit record from the first one.
+docker exec "$server" node -e '
+  const fs = require("node:fs");
+  const dir = process.env.SHALLER_AUDIT_DIR;
+  const names = fs.readdirSync(dir).filter(name => name.endsWith(".jsonl"));
+  if (names.length !== 1 || (fs.statSync(dir).mode & 0o777) !== 0o700) process.exit(1);
+  const path = dir + "/" + names[0];
+  const record = JSON.parse(fs.readFileSync(path, "utf8"));
+  if ((fs.statSync(path).mode & 0o777) !== 0o600 ||
+      record.action !== "POST study/invite" || record.status !== 201) process.exit(1);
+'
 [[ $(docker exec "$db" psql -U postgres -Atc 'SELECT count(*) FROM study') == 1 ]]
 [[ $(find "$temp/backups" -name SHA256SUMS | wc -l) -eq 2 ]]
 echo 'Docker deployment and PostgreSQL restore checks passed'

@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
-import { diagnostic } from '../diagnostics.ts';
+import { writeAudit, type Audit } from '../audit.ts';
+import { log } from '../logging.ts';
 import { responseSchemas } from '../../../../../packages/contracts/responses.ts';
 import { pool, transaction } from '../db/index.ts';
 import { accounts } from './accounts.ts';
@@ -67,8 +68,6 @@ function failure(error: unknown): Response {
   return Response.json({ error: 'internal' }, { status: 500 });
 }
 
-type Audit = { time: number; study: number; actor: number; action: string; target: string };
-
 function auditEntry(ctx: Context): Audit | undefined {
   if (!ctx.admin || ctx.request.method === 'GET') return;
   const match = /^(study|study\/invite(?:\/rotate)?|me|me\/rest|me\/leave|members\/\d+\/(?:expel|recovery)|meetings\/\d+\/(?:records\/\d+|close|schedule)|posts\/[\da-f-]{36})$/i.exec(ctx.path);
@@ -80,7 +79,7 @@ function auditEntry(ctx: Context): Audit | undefined {
     action: ctx.request.method + ' ' + ctx.path, target };
 }
 
-async function dispatch(request: Request, source: typeof pool, log: (event: Audit) => void) {
+async function dispatch(request: Request, source: typeof pool, audit: (event: Audit) => void) {
   const { pathname, searchParams: query } = new URL(request.url);
   const path = pathname.slice('/api/v1/'.length);
   const { method } = request;
@@ -105,7 +104,7 @@ async function dispatch(request: Request, source: typeof pool, log: (event: Audi
       limit: page(query.get('limit'), 30, 1, 100), cursor: page(query.get('cursor'), 0, 0, Number.MAX_SAFE_INTEGER - 100),
     };
     const event = auditEntry(ctx);
-    if (event) log(event);
+    if (event) audit(event);
     const expectedMember = request.headers.get('if-member');
     if ((method !== 'GET' || expectedMember !== null) && expectedMember !== String(me.id)) {
       fail(409, 'member_changed');
@@ -123,24 +122,30 @@ async function dispatch(request: Request, source: typeof pool, log: (event: Audi
 function routeName(request: Request) {
   const route = new URL(request.url).pathname.slice('/api/v1/'.length)
     .replace(/\/(?:\d+|[\da-f-]{36})(?=\/|$)/gi, '/:id');
-  const routes = ['sessions', 'studies', 'join', 'invite/preview', 'recovery/open', 'recovery/finish',
-    'sessions/current', 'me/leave', 'members/:id/expel', 'me/rest', 'me/rest/:id', 'posts/:id'];
+  const routes = ['csrf', 'sessions', 'studies', 'join', 'invite/preview', 'recovery/open', 'recovery/finish',
+    'sessions/current', 'devices/current', 'me/leave', 'members/:id/expel', 'me/rest', 'me/rest/:id', 'posts/:id'];
   return routes.includes(route) || Object.hasOwn(responseSchemas, request.method + ' ' + route)
     ? '/api/v1/' + route : '/api/v1/unknown';
 }
 
 export async function handle(request: Request, source = pool): Promise<Response> {
+  const started = performance.now();
   let event: Audit | undefined;
   const requestId = randomUUID();
-  const response = await dispatch(request, source, entry => { event = entry; }).catch(error => {
-    const result = failure(error);
-    if (result.status >= 500) console.error(JSON.stringify({
-      ...diagnostic(error), requestId, method: request.method, path: routeName(request), status: result.status,
-    }));
-    return result;
-  });
+  let response: Response;
+  let error: unknown;
+  try {
+    response = await dispatch(request, source, entry => { event = entry; });
+  } catch (cause) {
+    error = cause;
+    response = failure(cause);
+  }
   response.headers.set('X-Request-Id', requestId);
-  if (event) console.info(JSON.stringify({ ...event, status: response.status }));
+  if (response.status >= 500) {
+    log({ event: 'http.request', requestId, method: request.method, path: routeName(request),
+      status: response.status, started, error });
+  }
+  if (event) await writeAudit(event, response.status);
   response.headers.set('Cache-Control', 'no-store');
   response.headers.set('Vary', 'Origin');
   const origin = request.headers.get('origin');
